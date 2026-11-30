@@ -19,7 +19,7 @@ import { WRITING_MARKING_GUIDE } from '../../data/writingQuestionBank';
 import { AptisWritingModule } from '../../types';
 import { countWords } from './examUtils';
 
-export type ExamSectionMode = 'core' | 'reading' | 'writing';
+export type ExamSectionMode = 'core' | 'reading' | 'writing' | 'full';
 
 export interface ExamResultsViewProps {
   mode: ExamSectionMode;
@@ -231,12 +231,17 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
     writingScore50 = Math.round(writingScore50);
   }
 
+  const fullTotal = coreRaw + readingScaled + writingScore50;
+  const fullMax = coreMax + 100;
+
   const primaryPercentage =
     mode === 'core'
       ? Math.round((coreRaw / coreMax) * 100)
       : mode === 'reading'
       ? Math.round((readingRaw / readingRawMax) * 100)
-      : Math.round((writingScore50 / 50) * 100);
+      : mode === 'writing'
+      ? Math.round((writingScore50 / 50) * 100)
+      : Math.round((fullTotal / fullMax) * 100);
 
   const cefr = estimateCefrBand(primaryPercentage);
 
@@ -255,7 +260,7 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
             <div>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 mb-2">
                 <Award className="w-3.5 h-3.5" />
-                {mode.toUpperCase()} &bull; Practice Test {testNumber} Complete
+                {mode === 'full' ? 'FULL ECS MOCK TEST' : mode.toUpperCase()} &bull; Practice Test {testNumber} Complete
               </span>
               <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
                 Examination Results &amp; Evaluation
@@ -353,6 +358,62 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
             </div>
           )}
 
+          {mode === 'full' && (
+            <div className="space-y-4 pt-6">
+              <div className="p-5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                    Combined Full Mock Score
+                  </div>
+                  <div className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    Grammar &amp; Vocab (50) + Reading Scaled (50) + Writing (50)
+                  </div>
+                </div>
+                <div className="text-3xl font-extrabold text-blue-900 dark:text-blue-100">
+                  {fullTotal} <span className="text-base font-normal opacity-75">/ {fullMax} ({primaryPercentage}%)</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <div className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                    1. Grammar &amp; Vocab
+                  </div>
+                  <div className="text-2xl font-bold mt-1 text-slate-900 dark:text-white">
+                    {coreRaw} <span className="text-sm font-normal text-slate-400">/ {coreMax}</span>
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Grammar {grammarCorrect}/{grammarQuestions.length} &bull; Vocab {vocabCorrect}/{vocabQuestions.length}
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <div className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                    2. Reading (Scaled)
+                  </div>
+                  <div className="text-2xl font-bold mt-1 text-slate-900 dark:text-white">
+                    {readingScaled} <span className="text-sm font-normal text-slate-400">/ 50</span>
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Raw {readingRaw}/{readingRawMax} (P1: {rPart1Correct}/5, P2: {rPart2Correct}/10, P3: {rPart3Correct}/7, P4: {rPart4Correct}/7)
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <div className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                    3. Writing
+                  </div>
+                  <div className="text-2xl font-bold mt-1 text-slate-900 dark:text-white">
+                    {writingScore50} <span className="text-sm font-normal text-slate-400">/ 50</span>
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Tasks Attempted: {writingTasksCompleted}/{writingTotalTasks}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Action Buttons */}
           <div className="mt-6 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3">
             <button
@@ -408,7 +469,7 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
         {/* Detailed Answer Review & Bilingual Explanations */}
         {showReview && (
           <div className="space-y-6">
-            {mode === 'core' && (
+            {(mode === 'core' || mode === 'full') && (
               <>
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
                   <h2 className="text-lg font-bold mb-4">Grammar Review ({grammarCorrect}/{grammarQuestions.length})</h2>
@@ -488,7 +549,7 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
               </>
             )}
 
-            {mode === 'reading' && readingTest && (
+            {(mode === 'reading' || mode === 'full') && readingTest && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-6">
                 <h2 className="text-lg font-bold">Reading Answer Key &amp; Explanations</h2>
 
@@ -608,7 +669,7 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
               </div>
             )}
 
-            {mode === 'writing' && writingTest && (
+            {(mode === 'writing' || mode === 'full') && writingTest && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-6">
                 <h2 className="text-lg font-bold">Writing Model Answers &amp; Marking Guide</h2>
 

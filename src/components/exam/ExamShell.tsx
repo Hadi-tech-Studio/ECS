@@ -26,6 +26,7 @@ export interface ExamShellProps {
   isLastQuestion?: boolean;
   nextButtonText?: string;
   onBack?: () => void;
+  sectionProgressBar?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -49,6 +50,7 @@ export const ExamShell: React.FC<ExamShellProps> = ({
   isLastQuestion = false,
   nextButtonText,
   onBack,
+  sectionProgressBar,
   children
 }) => {
   // Modal & Drawer State
@@ -144,6 +146,11 @@ export const ExamShell: React.FC<ExamShellProps> = ({
         className="flex-1 flex flex-col justify-center px-4 sm:px-8 py-6 max-w-5xl w-full mx-auto"
         style={{ fontSize: `${fontScale}rem` }}
       >
+        {sectionProgressBar && (
+          <div className="w-full mb-5">
+            {sectionProgressBar}
+          </div>
+        )}
         <div className="w-full">
           {children}
         </div>

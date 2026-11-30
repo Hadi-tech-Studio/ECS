@@ -20,7 +20,8 @@ export interface StudentProfile {
 const EMPTY_HISTORY: StudentSectionHistory = {
   core: [],
   reading: [],
-  writing: []
+  writing: [],
+  full: []
 };
 
 /**
@@ -57,7 +58,8 @@ export async function ensureStudentProfile(
     const existingHistory: StudentSectionHistory = {
       core: Array.isArray(data.testHistory?.core) ? data.testHistory.core : [],
       reading: Array.isArray(data.testHistory?.reading) ? data.testHistory.reading : [],
-      writing: Array.isArray(data.testHistory?.writing) ? data.testHistory.writing : []
+      writing: Array.isArray(data.testHistory?.writing) ? data.testHistory.writing : [],
+      full: Array.isArray(data.testHistory?.full) ? data.testHistory.full : []
     };
     const resolvedName =
       (typeof data.displayName === 'string' && data.displayName.trim()) || fallbackName;
@@ -108,7 +110,8 @@ export async function fetchStudentHistoryFromFirestore(
   return {
     core: Array.isArray(data.testHistory?.core) ? data.testHistory.core : [],
     reading: Array.isArray(data.testHistory?.reading) ? data.testHistory.reading : [],
-    writing: Array.isArray(data.testHistory?.writing) ? data.testHistory.writing : []
+    writing: Array.isArray(data.testHistory?.writing) ? data.testHistory.writing : [],
+    full: Array.isArray(data.testHistory?.full) ? data.testHistory.full : []
   };
 }
 

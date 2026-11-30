@@ -33,6 +33,7 @@ export default function App() {
   });
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState<boolean>(false);
   const [hasApiKey, setHasApiKey] = useState<boolean>(true);
+  const [isExamActive, setIsExamActive] = useState<boolean>(false);
 
   useEffect(() => {
     // Check initial API key from localStorage or server environment
@@ -77,6 +78,7 @@ export default function App() {
   }
 
   const isPreviewSession = MAINTENANCE_CONFIG.enabled && !isMaintenanceActive();
+  const isFullScreenExam = previewView !== 'exam-shell' && activeTab === 'exam' && isExamActive;
 
   return (
     <div className={`min-h-screen flex flex-col font-sans selection:bg-blue-600 selection:text-white transition-colors duration-200 overflow-x-hidden w-full ${
@@ -118,15 +120,17 @@ export default function App() {
         <ExamShellPreview onExitToPlatform={() => setPreviewView('website')} />
       ) : (
         <>
-          <Navbar
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
-        hasApiKey={hasApiKey}
-      />
+          {!isFullScreenExam && (
+            <Navbar
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+              onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+              hasApiKey={hasApiKey}
+            />
+          )}
 
       {/* Main Container - Renders only the selected section, never simultaneously on the homepage */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-16">
+      <main className={isFullScreenExam ? 'flex-1 w-full min-h-screen' : 'flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-16'}>
         
         {/* HOMEPAGE: Landing Screen */}
         {activeTab === 'home' && (
@@ -138,10 +142,13 @@ export default function App() {
           </div>
         )}
 
-        {/* EXAM: Practice Exam Engine (Aptis 1h 50m / Core / Reading / Writing) */}
+        {/* EXAM: Practice Exam Engine (Full Mock / Core / Reading / Writing) */}
         {activeTab === 'exam' && (
           <div role="tabpanel" aria-label="Practice Exam">
-            <ExamSession onExitToPlatform={() => setActiveTab('home')} />
+            <ExamSession
+              onExitToPlatform={() => setActiveTab('home')}
+              onExamActiveChange={setIsExamActive}
+            />
           </div>
         )}
 
@@ -200,12 +207,14 @@ export default function App() {
       </main>
 
       {/* Senior Developer Footer */}
-      <Footer 
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
-        hasApiKey={hasApiKey}
-      />
+      {!isFullScreenExam && (
+        <Footer 
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+          hasApiKey={hasApiKey}
+        />
+      )}
         </>
       )}
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   BookOpen,
   Clock,
+  GraduationCap,
   Layers,
   Moon,
   PenTool,
@@ -56,7 +57,8 @@ import { countWords } from './examUtils';
 const DURATIONS: Record<ExamSectionMode, number> = {
   core: 25 * 60, // 25 minutes (1,500s)
   reading: 30 * 60, // 30 minutes (1,800s)
-  writing: 50 * 60 // 50 minutes (3,000s)
+  writing: 50 * 60, // 50 minutes (3,000s)
+  full: 105 * 60 // 105 minutes / 1h 45m continuous (6,300s)
 };
 
 export interface ExamSessionProps {
@@ -64,13 +66,15 @@ export interface ExamSessionProps {
   initialTestNumber?: number;
   autoStart?: boolean;
   onExitToPlatform?: () => void;
+  onExamActiveChange?: (isActive: boolean) => void;
 }
 
 export const ExamSession: React.FC<ExamSessionProps> = ({
   initialMode = 'core',
   initialTestNumber = 1,
   autoStart = false,
-  onExitToPlatform
+  onExitToPlatform,
+  onExamActiveChange
 }) => {
   const [phase, setPhase] = useState<'setup' | 'active' | 'results'>(autoStart ? 'active' : 'setup');
   const [mode, setMode] = useState<ExamSectionMode>(initialMode);
@@ -94,6 +98,14 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       // Ignore
     }
   };
+
+  // Notify parent layout whether a test is actively running (for full-screen mode)
+  useEffect(() => {
+    onExamActiveChange?.(phase === 'active');
+    return () => {
+      onExamActiveChange?.(false);
+    };
+  }, [phase, onExamActiveChange]);
 
   // Refresh setupDarkMode when returning from active ExamShell
   useEffect(() => {
@@ -139,7 +151,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
 
   const studentHistory = useMemo(() => {
     void historyVersion;
-    return studentId ? getStudentHistory(studentId) : { core: [], reading: [], writing: [] };
+    return studentId ? getStudentHistory(studentId) : { core: [], reading: [], writing: [], full: [] };
   }, [studentId, historyVersion]);
 
   const getInProgressKey = useCallback(
@@ -162,12 +174,12 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
 
   // Load current test data from banks
   const grammarQuestions = useMemo(
-    () => (mode === 'core' ? getGrammarQuestionsByTest(testNumber) : []),
+    () => (mode === 'core' || mode === 'full' ? getGrammarQuestionsByTest(testNumber) : []),
     [mode, testNumber]
   );
 
   const vocabQuestions = useMemo(
-    () => (mode === 'core' ? getVocabularyQuestionsByTest(testNumber) : []),
+    () => (mode === 'core' || mode === 'full' ? getVocabularyQuestionsByTest(testNumber) : []),
     [mode, testNumber]
   );
 
@@ -180,16 +192,16 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
   }, [vocabQuestions]);
 
   const readingTest = useMemo(
-    () => (mode === 'reading' ? getReadingTestByNumber(testNumber) : undefined),
+    () => (mode === 'reading' || mode === 'full' ? getReadingTestByNumber(testNumber) : undefined),
     [mode, testNumber]
   );
 
   const writingTest = useMemo(
-    () => (mode === 'writing' ? getWritingTest(testNumber) : undefined),
+    () => (mode === 'writing' || mode === 'full' ? getWritingTest(testNumber) : undefined),
     [mode, testNumber]
   );
 
-  const totalScreens = mode === 'core' ? 30 : mode === 'reading' ? 5 : 4;
+  const totalScreens = mode === 'full' ? 39 : mode === 'core' ? 30 : mode === 'reading' ? 5 : 4;
   const totalDurationSeconds = DURATIONS[mode];
 
   const clearSavedSession = useCallback(
@@ -219,7 +231,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       setVocabAnswers({});
       setReadingSec1Answers({});
 
-      if (selectedMode === 'reading') {
+      if (selectedMode === 'reading' || selectedMode === 'full') {
         const rt = getReadingTestByNumber(selectedTestNum);
         const t1Len = rt?.section2.tasks?.[0]?.sentences.length ?? rt?.section2.sentences.length ?? 6;
         const t2Len = rt?.section2.tasks?.[1]?.sentences.length ?? 6;
@@ -374,44 +386,57 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
   // Determine whether each screen is attempted
   const isScreenAttempted = useCallback(
     (idx: number): boolean => {
-      if (mode === 'core') {
-        if (idx < 25) {
-          const q = grammarQuestions[idx];
+      const checkCore = (cIdx: number) => {
+        if (cIdx < 25) {
+          const q = grammarQuestions[cIdx];
           return q ? grammarAnswers[q.id] !== undefined : false;
         }
-        const taskItems = vocabTasks[idx - 25] || [];
+        const taskItems = vocabTasks[cIdx - 25] || [];
         return taskItems.some((item) => !!vocabAnswers[item.id]);
-      }
+      };
 
-      if (mode === 'reading' && readingTest) {
-        if (idx === 0) {
+      const checkReading = (rIdx: number) => {
+        if (!readingTest) return false;
+        if (rIdx === 0) {
           return readingTest.section1.paragraphs.some(
             (p) => readingSec1Answers[p.gapId] !== undefined && readingSec1Answers[p.gapId] >= 0
           );
         }
-        if (idx === 1) return readingSec2Task1Touched;
-        if (idx === 2) return readingSec2Task2Touched;
-        if (idx === 3) {
+        if (rIdx === 1) return readingSec2Task1Touched;
+        if (rIdx === 2) return readingSec2Task2Touched;
+        if (rIdx === 3) {
           return readingTest.section3.questions.some((q) => !!readingSec3Answers[q.id]);
         }
-        if (idx === 4) {
+        if (rIdx === 4) {
           return readingTest.section4.paragraphs.some(
             (p) => readingSec4Answers[p.id] !== undefined && readingSec4Answers[p.id] >= 0
           );
         }
-      }
+        return false;
+      };
 
-      if (mode === 'writing' && writingTest) {
-        if (idx === 0) {
+      const checkWriting = (wIdx: number) => {
+        if (!writingTest) return false;
+        if (wIdx === 0) {
           return writingTest.part1.questions.some((q) => countWords(writingPart1Answers[q.id] || '') > 0);
         }
-        if (idx === 1) return countWords(writingPart2Answer) > 0;
-        if (idx === 2) {
+        if (wIdx === 1) return countWords(writingPart2Answer) > 0;
+        if (wIdx === 2) {
           return writingTest.part3.memberChats.some((c) => countWords(writingPart3Answers[c.id] || '') > 0);
         }
-        if (idx === 3) {
+        if (wIdx === 3) {
           return countWords(writingPart4AAnswer) > 0 || countWords(writingPart4BAnswer) > 0;
         }
+        return false;
+      };
+
+      if (mode === 'core') return checkCore(idx);
+      if (mode === 'reading') return checkReading(idx);
+      if (mode === 'writing') return checkWriting(idx);
+      if (mode === 'full') {
+        if (idx < 30) return checkCore(idx);
+        if (idx < 35) return checkReading(idx - 30);
+        return checkWriting(idx - 35);
       }
 
       return false;
@@ -439,14 +464,23 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
 
   const questionsStatus: QuestionStatusItem[] = useMemo(
     () =>
-      Array.from({ length: totalScreens }, (_, i) => ({
-        index: i,
-        label: (i + 1).toString().padStart(2, '0'),
-        isSeen: !!visited[i],
-        isAttempted: isScreenAttempted(i),
-        isBookmarked: !!bookmarks[i]
-      })),
-    [totalScreens, visited, isScreenAttempted, bookmarks]
+      Array.from({ length: totalScreens }, (_, i) => {
+        let label = (i + 1).toString().padStart(2, '0');
+        if (mode === 'full') {
+          if (i < 25) label = `G${(i + 1).toString().padStart(2, '0')}`;
+          else if (i < 30) label = `V${(i + 1).toString().padStart(2, '0')}`;
+          else if (i < 35) label = `R${(i - 29).toString().padStart(2, '0')}`;
+          else label = `W${(i - 34).toString().padStart(2, '0')}`;
+        }
+        return {
+          index: i,
+          label,
+          isSeen: !!visited[i],
+          isAttempted: isScreenAttempted(i),
+          isBookmarked: !!bookmarks[i]
+        };
+      }),
+    [totalScreens, mode, visited, isScreenAttempted, bookmarks]
   );
 
   const handleNavigate = (newIdx: number) => {
@@ -549,7 +583,40 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
           </div>
 
           {/* Section Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+            <button
+              type="button"
+              onClick={() => setMode('full')}
+              className={`text-left p-5 rounded-2xl border-2 transition-all relative ${
+                mode === 'full'
+                  ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30 shadow-md'
+                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              <span className="absolute top-3.5 right-3.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                Full Mock
+              </span>
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center mb-3">
+                <GraduationCap className="w-5 h-5" />
+              </div>
+              <h2 className="font-bold text-base text-slate-900 dark:text-white">
+                Full ECS Mock Test
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                All 3 Sections (39 Screens, 150 Marks) &bull; {SECTION_TOTAL_TESTS.full} Tests
+              </p>
+              <div className="mt-3 flex items-center justify-between text-xs font-semibold">
+                <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-400">
+                  <Clock className="w-3.5 h-3.5" /> 1h 45m
+                </span>
+                {studentId && (
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {studentHistory.full.length}/{SECTION_TOTAL_TESTS.full} used
+                  </span>
+                )}
+              </div>
+            </button>
+
             <button
               type="button"
               onClick={() => setMode('core')}
@@ -670,7 +737,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
                 <div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Shuffle className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                    <span>{mode.toUpperCase()} — Random Assignment</span>
+                    <span>{mode === 'full' ? 'FULL ECS MOCK TEST' : mode.toUpperCase()} — Random Assignment</span>
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
                     Remaining unused tests: <strong className="text-blue-600 dark:text-blue-400">{remainingForMode}</strong> of {totalForMode}. The system will assign an unseen test automatically.
@@ -712,172 +779,254 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       ? 'GRAMMAR AND VOCABULARY'
       : mode === 'reading'
       ? 'READING'
-      : 'WRITING';
+      : mode === 'writing'
+      ? 'WRITING'
+      : currentIndex < 30
+      ? 'SECTION 1: GRAMMAR AND VOCABULARY'
+      : currentIndex < 35
+      ? 'SECTION 2: READING'
+      : 'SECTION 3: WRITING';
 
-  const renderScreenContent = () => {
-    if (mode === 'core') {
-      if (currentIndex < 25) {
-        const q = grammarQuestions[currentIndex];
-        if (!q) return null;
-        return (
-          <GrammarQuestionCard
-            questionNumber={currentIndex + 1}
-            prompt={q.question}
-            options={q.options}
-            selectedIndex={grammarAnswers[q.id] ?? null}
-            onSelectOption={(optIdx) =>
-              setGrammarAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
-            }
-          />
-        );
-      }
-
-      const taskIdx = currentIndex - 25; // 0..4
-      const taskItems = vocabTasks[taskIdx] || [];
-      const firstItem = taskItems[0];
-      if (!firstItem) return null;
-
+  const renderCoreScreen = (cIdx: number) => {
+    if (cIdx < 25) {
+      const q = grammarQuestions[cIdx];
+      if (!q) return null;
       return (
-        <VocabDropdownTask
-          screenNumber={currentIndex + 1}
-          taskNumber={taskIdx + 1}
-          taskType={firstItem.taskType}
-          questions={taskItems}
-          selectedAnswers={vocabAnswers}
-          onSelectAnswer={(qId, ans) =>
-            setVocabAnswers((prev) => ({ ...prev, [qId]: ans }))
+        <GrammarQuestionCard
+          questionNumber={cIdx + 1}
+          prompt={q.question}
+          options={q.options}
+          selectedIndex={grammarAnswers[q.id] ?? null}
+          onSelectOption={(optIdx) =>
+            setGrammarAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
           }
         />
       );
     }
 
-    if (mode === 'reading' && readingTest) {
-      if (currentIndex === 0) {
-        return (
-          <ReadingPart1Cloze
-            section={readingTest.section1}
-            selectedAnswers={readingSec1Answers}
-            onSelectAnswer={(gapId, optIdx) =>
-              setReadingSec1Answers((prev) => ({ ...prev, [gapId]: optIdx }))
-            }
-          />
-        );
-      }
-      if (currentIndex === 1) {
-        const t1 = readingTest.section2.tasks?.[0] || {
-          title: readingTest.section2.title,
-          topic: readingTest.section2.topic,
-          sentences: readingTest.section2.sentences
-        };
-        return (
-          <ReadingPart2Ordering
-            taskNumber={1}
-            title={t1.title}
-            topic={t1.topic}
-            sentences={t1.sentences}
-            currentOrder={readingSec2Task1Order}
-            onUpdateOrder={(ord) => {
-              setReadingSec2Task1Order(ord);
-              setReadingSec2Task1Touched(true);
-            }}
-          />
-        );
-      }
-      if (currentIndex === 2) {
-        const t2 = readingTest.section2.tasks?.[1] || {
-          title: readingTest.section2.title,
-          topic: readingTest.section2.topic,
-          sentences: readingTest.section2.sentences
-        };
-        return (
-          <ReadingPart2Ordering
-            taskNumber={2}
-            title={t2.title}
-            topic={t2.topic}
-            sentences={t2.sentences}
-            currentOrder={readingSec2Task2Order}
-            onUpdateOrder={(ord) => {
-              setReadingSec2Task2Order(ord);
-              setReadingSec2Task2Touched(true);
-            }}
-          />
-        );
-      }
-      if (currentIndex === 3) {
-        return (
-          <ReadingPart3OpinionMatch
-            section={readingTest.section3}
-            selectedAnswers={readingSec3Answers}
-            onSelectAnswer={(qId, personId) =>
-              setReadingSec3Answers((prev) => ({ ...prev, [qId]: personId }))
-            }
-          />
-        );
-      }
-      if (currentIndex === 4) {
-        return (
-          <ReadingPart4HeadingMatch
-            section={readingTest.section4}
-            selectedAnswers={readingSec4Answers}
-            onSelectAnswer={(pId, hIdx) =>
-              setReadingSec4Answers((prev) => ({ ...prev, [pId]: hIdx }))
-            }
-          />
-        );
-      }
-    }
+    const taskIdx = cIdx - 25; // 0..4
+    const taskItems = vocabTasks[taskIdx] || [];
+    const firstItem = taskItems[0];
+    if (!firstItem) return null;
 
-    if (mode === 'writing' && writingTest) {
-      if (currentIndex === 0) {
-        return (
-          <WritingPart1WordLevel
-            part={writingTest.part1}
-            answers={writingPart1Answers}
-            onUpdateAnswer={(qId, val) =>
-              setWritingPart1Answers((prev) => ({ ...prev, [qId]: val }))
-            }
-          />
-        );
-      }
-      if (currentIndex === 1) {
-        return (
-          <WritingPart2FormFill
-            part={writingTest.part2}
-            answer={writingPart2Answer}
-            onUpdateAnswer={setWritingPart2Answer}
-          />
-        );
-      }
-      if (currentIndex === 2) {
-        return (
-          <WritingPart3Chat
-            part={writingTest.part3}
-            answers={writingPart3Answers}
-            onUpdateAnswer={(cId, val) =>
-              setWritingPart3Answers((prev) => ({ ...prev, [cId]: val }))
-            }
-          />
-        );
-      }
-      if (currentIndex === 3) {
-        return (
-          <WritingPart4Emails
-            part={writingTest.part4}
-            taskAAnswer={writingPart4AAnswer}
-            taskBAnswer={writingPart4BAnswer}
-            onUpdateTaskA={setWritingPart4AAnswer}
-            onUpdateTaskB={setWritingPart4BAnswer}
-          />
-        );
-      }
-    }
+    return (
+      <VocabDropdownTask
+        screenNumber={cIdx + 1}
+        taskNumber={taskIdx + 1}
+        taskType={firstItem.taskType}
+        questions={taskItems}
+        selectedAnswers={vocabAnswers}
+        onSelectAnswer={(qId, ans) =>
+          setVocabAnswers((prev) => ({ ...prev, [qId]: ans }))
+        }
+      />
+    );
+  };
 
+  const renderReadingScreen = (rIdx: number) => {
+    if (!readingTest) return null;
+    if (rIdx === 0) {
+      return (
+        <ReadingPart1Cloze
+          section={readingTest.section1}
+          selectedAnswers={readingSec1Answers}
+          onSelectAnswer={(gapId, optIdx) =>
+            setReadingSec1Answers((prev) => ({ ...prev, [gapId]: optIdx }))
+          }
+        />
+      );
+    }
+    if (rIdx === 1) {
+      const t1 = readingTest.section2.tasks?.[0] || {
+        title: readingTest.section2.title,
+        topic: readingTest.section2.topic,
+        sentences: readingTest.section2.sentences
+      };
+      return (
+        <ReadingPart2Ordering
+          taskNumber={1}
+          title={t1.title}
+          topic={t1.topic}
+          sentences={t1.sentences}
+          currentOrder={readingSec2Task1Order}
+          onUpdateOrder={(ord) => {
+            setReadingSec2Task1Order(ord);
+            setReadingSec2Task1Touched(true);
+          }}
+        />
+      );
+    }
+    if (rIdx === 2) {
+      const t2 = readingTest.section2.tasks?.[1] || {
+        title: readingTest.section2.title,
+        topic: readingTest.section2.topic,
+        sentences: readingTest.section2.sentences
+      };
+      return (
+        <ReadingPart2Ordering
+          taskNumber={2}
+          title={t2.title}
+          topic={t2.topic}
+          sentences={t2.sentences}
+          currentOrder={readingSec2Task2Order}
+          onUpdateOrder={(ord) => {
+            setReadingSec2Task2Order(ord);
+            setReadingSec2Task2Touched(true);
+          }}
+        />
+      );
+    }
+    if (rIdx === 3) {
+      return (
+        <ReadingPart3OpinionMatch
+          section={readingTest.section3}
+          selectedAnswers={readingSec3Answers}
+          onSelectAnswer={(qId, personId) =>
+            setReadingSec3Answers((prev) => ({ ...prev, [qId]: personId }))
+          }
+        />
+      );
+    }
+    if (rIdx === 4) {
+      return (
+        <ReadingPart4HeadingMatch
+          section={readingTest.section4}
+          selectedAnswers={readingSec4Answers}
+          onSelectAnswer={(pId, hIdx) =>
+            setReadingSec4Answers((prev) => ({ ...prev, [pId]: hIdx }))
+          }
+        />
+      );
+    }
     return null;
   };
 
+  const renderWritingScreen = (wIdx: number) => {
+    if (!writingTest) return null;
+    if (wIdx === 0) {
+      return (
+        <WritingPart1WordLevel
+          part={writingTest.part1}
+          answers={writingPart1Answers}
+          onUpdateAnswer={(qId, val) =>
+            setWritingPart1Answers((prev) => ({ ...prev, [qId]: val }))
+          }
+        />
+      );
+    }
+    if (wIdx === 1) {
+      return (
+        <WritingPart2FormFill
+          part={writingTest.part2}
+          answer={writingPart2Answer}
+          onUpdateAnswer={setWritingPart2Answer}
+        />
+      );
+    }
+    if (wIdx === 2) {
+      return (
+        <WritingPart3Chat
+          part={writingTest.part3}
+          answers={writingPart3Answers}
+          onUpdateAnswer={(cId, val) =>
+            setWritingPart3Answers((prev) => ({ ...prev, [cId]: val }))
+          }
+        />
+      );
+    }
+    if (wIdx === 3) {
+      return (
+        <WritingPart4Emails
+          part={writingTest.part4}
+          taskAAnswer={writingPart4AAnswer}
+          taskBAnswer={writingPart4BAnswer}
+          onUpdateTaskA={setWritingPart4AAnswer}
+          onUpdateTaskB={setWritingPart4BAnswer}
+        />
+      );
+    }
+    return null;
+  };
+
+  const renderScreenContent = () => {
+    if (mode === 'core') return renderCoreScreen(currentIndex);
+    if (mode === 'reading') return renderReadingScreen(currentIndex);
+    if (mode === 'writing') return renderWritingScreen(currentIndex);
+    if (mode === 'full') {
+      if (currentIndex < 30) return renderCoreScreen(currentIndex);
+      if (currentIndex < 35) return renderReadingScreen(currentIndex - 30);
+      return renderWritingScreen(currentIndex - 35);
+    }
+    return null;
+  };
+
+  const sectionProgressBar =
+    mode === 'full' ? (
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        {[
+          {
+            id: 'core',
+            label: '1. Grammar & Vocab',
+            startIdx: 0,
+            endIdx: 29,
+            attempted: questionsStatus.slice(0, 30).filter((q) => q.isAttempted).length,
+            total: 30
+          },
+          {
+            id: 'reading',
+            label: '2. Reading',
+            startIdx: 30,
+            endIdx: 34,
+            attempted: questionsStatus.slice(30, 35).filter((q) => q.isAttempted).length,
+            total: 5
+          },
+          {
+            id: 'writing',
+            label: '3. Writing',
+            startIdx: 35,
+            endIdx: 38,
+            attempted: questionsStatus.slice(35, 39).filter((q) => q.isAttempted).length,
+            total: 4
+          }
+        ].map((sec) => {
+          const isActiveSec = currentIndex >= sec.startIdx && currentIndex <= sec.endIdx;
+          const pct = Math.round((sec.attempted / sec.total) * 100);
+          return (
+            <button
+              key={sec.id}
+              type="button"
+              onClick={() => handleNavigate(sec.startIdx)}
+              className={`text-left px-3.5 py-2.5 rounded-xl border transition-all ${
+                isActiveSec
+                  ? 'border-blue-600 bg-blue-50/90 dark:bg-blue-950/40 shadow-sm'
+                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                <span className={isActiveSec ? 'text-blue-700 dark:text-blue-300' : 'text-slate-700 dark:text-slate-200'}>
+                  {sec.label}
+                </span>
+                <span className="font-mono text-slate-500 dark:text-slate-400">
+                  {sec.attempted}/{sec.total}
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    isActiveSec ? 'bg-blue-600 dark:bg-blue-400' : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    ) : undefined;
+
   return (
     <ExamShell
-      title="ICAP ECS Practice Test"
+      title={mode === 'full' ? 'ICAP ECS Full Mock Test' : 'ICAP ECS Practice Test'}
       sectionTitle={sectionTitle}
       testVersion={`Test ${testNumber.toString().padStart(3, '0')}`}
       currentQuestionIndex={currentIndex}
@@ -895,6 +1044,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       isLastQuestion={currentIndex === totalScreens - 1}
       nextButtonText={currentIndex === totalScreens - 1 ? 'Submit' : 'Next'}
       onBack={() => setPhase('setup')}
+      sectionProgressBar={sectionProgressBar}
     >
       {renderScreenContent()}
     </ExamShell>

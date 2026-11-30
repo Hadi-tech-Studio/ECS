@@ -4,12 +4,14 @@ export interface StudentSectionHistory {
   core: number[];
   reading: number[];
   writing: number[];
+  full: number[];
 }
 
 export const SECTION_TOTAL_TESTS: Record<ExamSectionMode, number> = {
   core: 30,
   reading: 30,
-  writing: 35
+  writing: 35,
+  full: 30
 };
 
 const CURRENT_STUDENT_KEY = 'ECS_CURRENT_STUDENT';
@@ -52,7 +54,7 @@ export function logoutStudent(): void {
 
 export function getStudentHistory(studentId: string): StudentSectionHistory {
   const normalized = normalizeStudentId(studentId);
-  const empty: StudentSectionHistory = { core: [], reading: [], writing: [] };
+  const empty: StudentSectionHistory = { core: [], reading: [], writing: [], full: [] };
   if (!normalized) return empty;
 
   try {
@@ -62,7 +64,8 @@ export function getStudentHistory(studentId: string): StudentSectionHistory {
     return {
       core: Array.isArray(parsed.core) ? parsed.core : [],
       reading: Array.isArray(parsed.reading) ? parsed.reading : [],
-      writing: Array.isArray(parsed.writing) ? parsed.writing : []
+      writing: Array.isArray(parsed.writing) ? parsed.writing : [],
+      full: Array.isArray(parsed.full) ? parsed.full : []
     };
   } catch {
     return empty;
