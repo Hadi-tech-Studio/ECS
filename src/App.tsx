@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from 'react';
 import { Navbar, ActiveTab } from './components/Navbar';
 import { HomePage } from './components/HomePage';
-import { PracticeExamEngine } from './components/PracticeExamEngine';
+import { ExamSession } from './components/exam/ExamSession';
 import { WritingLab } from './components/WritingLab';
 import { BooksHub } from './components/BooksHub';
 import { AudioHub } from './components/AudioHub';
@@ -80,7 +80,7 @@ export default function App() {
 
   return (
     <div className={`min-h-screen flex flex-col font-sans selection:bg-blue-600 selection:text-white transition-colors duration-200 overflow-x-hidden w-full ${
-      theme === 'sepia'
+      previewView === 'exam-shell' ? '' : theme === 'sepia'
         ? 'bg-[#fbf0d9] text-[#342410]'
         : theme === 'light'
         ? 'bg-[#f0f4fa] text-[#0a1636]'
@@ -115,7 +115,7 @@ export default function App() {
         </div>
       )}
       {previewView === 'exam-shell' ? (
-        <ExamShellPreview />
+        <ExamShellPreview onExitToPlatform={() => setPreviewView('website')} />
       ) : (
         <>
           <Navbar
@@ -141,7 +141,7 @@ export default function App() {
         {/* EXAM: Practice Exam Engine (Aptis 1h 50m / Core / Reading / Writing) */}
         {activeTab === 'exam' && (
           <div role="tabpanel" aria-label="Practice Exam">
-            <PracticeExamEngine />
+            <ExamSession onExitToPlatform={() => setActiveTab('home')} />
           </div>
         )}
 

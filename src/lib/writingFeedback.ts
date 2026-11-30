@@ -1279,7 +1279,7 @@ function generateBenchmarkComparisonNotes(
   }
 
   // 2. Register & Salutation Alignment
-  if (taskType === 'part4B' || (register === 'formal' && taskType !== 'part1' && taskType !== 'part2')) {
+  if (taskType === 'part4B' || (register === 'formal' && taskType !== 'part2')) {
     const hasFormalSalutation = /^(Dear\s+[A-Za-z\s.,]+|To\s+the\s+President)/i.test(studentText.trim());
     const sampleHasFormalSalutation = /^(Dear\s+[A-Za-z\s.,]+|To\s+the\s+President)/i.test(sampleAnswer.trim());
 

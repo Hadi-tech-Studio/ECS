@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(html:not(.ecs-exam-light).dark, html:not(.ecs-exam-light).dark *, .ecs-exam-dark, .ecs-exam-dark *));
 
 @layer base {
   body {

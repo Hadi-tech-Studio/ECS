@@ -86,12 +86,13 @@ export const ExamTopBar: React.FC<ExamTopBarProps> = ({
         </div>
 
         {/* Right Section: Bookmark & Timer */}
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-2.5 sm:gap-6 shrink-0">
           {/* Bookmark Button (Only visible on question screens) */}
           {!isInstructionScreen && (
             <button
               onClick={onToggleBookmark}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded border text-xs sm:text-sm font-medium transition-all ${
+              aria-label="Toggle bookmark"
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded border text-xs sm:text-sm font-medium transition-all ${
                 isBookmarked
                   ? isDarkMode
                     ? 'bg-blue-950 border-blue-500 text-blue-300'
@@ -102,12 +103,12 @@ export const ExamTopBar: React.FC<ExamTopBarProps> = ({
               }`}
             >
               <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
-              <span>Bookmark</span>
+              <span className="hidden sm:inline">Bookmark</span>
             </button>
           )}
 
           {/* Countdown Clock with Progress Bar */}
-          <div className="flex flex-col items-end min-w-[110px]">
+          <div className="flex flex-col items-end min-w-[88px] sm:min-w-[110px]">
             <div className={`text-lg sm:text-xl font-bold font-mono tracking-tight ${
               secondsRemaining <= 300 
                 ? 'text-red-500 animate-pulse' 

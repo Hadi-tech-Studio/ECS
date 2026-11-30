@@ -72,6 +72,19 @@ export const ExamShell: React.FC<ExamShellProps> = ({
     localStorage.setItem('ECS_A11Y_DARK', String(next));
   };
 
+  // Isolate exam theme from global ThemeContext (html.dark)
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isDarkMode) {
+      document.documentElement.classList.remove('ecs-exam-light');
+    } else {
+      document.documentElement.classList.add('ecs-exam-light');
+    }
+    return () => {
+      document.documentElement.classList.remove('ecs-exam-light');
+    };
+  }, [isDarkMode]);
+
   const handleZoomIn = () => {
     const next = Math.min(1.4, Number((fontScale + 0.1).toFixed(2)));
     setFontScale(next);
@@ -108,8 +121,8 @@ export const ExamShell: React.FC<ExamShellProps> = ({
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-200 ${
       isDarkMode 
-        ? 'bg-[#090d16] text-slate-100 dark' 
-        : 'bg-[#f8fafc] text-slate-900'
+        ? 'ecs-exam-dark bg-[#090d16] text-slate-100' 
+        : 'ecs-exam-light bg-[#f8fafc] text-slate-900'
     }`}>
       {/* 1. Top Navigation Bar */}
       <ExamTopBar
