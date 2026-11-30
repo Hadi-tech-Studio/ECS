@@ -14,15 +14,23 @@ import { Dashboard } from './components/Dashboard';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { Footer } from './components/Footer';
 import { MaintenanceScreen } from './components/MaintenanceScreen';
+import { ExamShellPreview } from './components/exam/ExamShellPreview';
 import { registerKeyModalHandler, checkServerGeminiStatus } from './lib/api-handler';
 import { useTheme } from './context/ThemeContext';
-import { MAINTENANCE_CONFIG } from './config/maintenance';
+import { MAINTENANCE_CONFIG, isMaintenanceActive } from './config/maintenance';
 
 export default function App() {
   const { theme } = useTheme();
   
   // Default to 'home' landing page as the first screen
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const [previewView, setPreviewView] = useState<'website' | 'exam-shell'>(() => {
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search);
+      return p.get('view') === 'shell' ? 'exam-shell' : 'website';
+    }
+    return 'website';
+  });
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState<boolean>(false);
   const [hasApiKey, setHasApiKey] = useState<boolean>(true);
 
@@ -63,10 +71,12 @@ export default function App() {
     setHasApiKey(!!(newKey && newKey.trim().length > 0));
   };
 
-  // If Maintenance Mode is enabled in config, show maintenance screen to all visitors
-  if (MAINTENANCE_CONFIG.enabled) {
+  // If Maintenance Mode is enabled in config, check if developer preview bypass is active
+  if (isMaintenanceActive()) {
     return <MaintenanceScreen />;
   }
+
+  const isPreviewSession = MAINTENANCE_CONFIG.enabled && !isMaintenanceActive();
 
   return (
     <div className={`min-h-screen flex flex-col font-sans selection:bg-blue-600 selection:text-white transition-colors duration-200 overflow-x-hidden w-full ${
@@ -77,7 +87,38 @@ export default function App() {
         : 'bg-[#060b18] text-slate-100'
     }`}>
       {/* Navigation Header */}
-      <Navbar
+      {/* Developer Preview Banner when Maintenance Mode is ON for public */}
+      {isPreviewSession && (
+        <div className="bg-amber-500 text-slate-950 px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shadow-md sticky top-0 z-50">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse"></span>
+            <span className="font-bold">DEVELOPER PREVIEW</span>
+            <span className="hidden sm:inline text-slate-800">&bull; Public Status: &ldquo;Website Under Maintenance&rdquo;</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPreviewView(previewView === 'exam-shell' ? 'website' : 'exam-shell')}
+              className="bg-blue-900 text-white hover:bg-blue-800 px-3 py-1 rounded text-xs font-bold transition flex items-center gap-1 shadow-sm"
+            >
+              {previewView === 'exam-shell' ? '← View Platform Homepage' : '🔍 Preview New Exam Shell (Phase 1)'}
+            </button>
+            <button 
+              onClick={() => {
+                localStorage.removeItem('ECS_PREVIEW_TOKEN');
+                window.location.href = window.location.pathname + '?preview=exit';
+              }}
+              className="bg-slate-900 text-white hover:bg-slate-800 px-2.5 py-1 rounded text-xs transition"
+            >
+              Exit Preview
+            </button>
+          </div>
+        </div>
+      )}
+      {previewView === 'exam-shell' ? (
+        <ExamShellPreview />
+      ) : (
+        <>
+          <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
@@ -165,6 +206,8 @@ export default function App() {
         onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
         hasApiKey={hasApiKey}
       />
+        </>
+      )}
 
       {/* API Key Modal */}
       <ApiKeyModal
