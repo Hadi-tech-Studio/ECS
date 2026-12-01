@@ -44,6 +44,12 @@ export interface WritingFeedbackResult {
   grammarScore: number;
   vocabularyScore: number;
   cohesionScore: number;
+  taskAchievementScore?: number;
+  wordCount?: number;
+  wordCountStatus?: 'empty' | 'too_short' | 'valid' | 'too_long';
+  validationIssues?: string[];
+  improvementSuggestions?: string[];
+  usedAiFallback?: boolean;
   summaryFeedback: string;
   urduSummary?: string;
 }
@@ -1305,6 +1311,322 @@ function generateBenchmarkComparisonNotes(
   return notes.join(' ');
 }
 
+const CORE_ENGLISH_WORDS = new Set([
+  'a','about','above','accept','according','account','across','act','action','activity','actually','add','address',
+  'advice','advise','after','again','against','age','agree','ahead','all','allow','almost','alone','along','already',
+  'also','although','always','am','among','amount','an','and','angry','another','answer','any','anyone','anything',
+  'anyway','apologize','apologise','appear','apply','appreciate','are','area','around','arrange','arrive','as','ask',
+  'at','attend','attention','available','avoid','away','back','bad','badly','balance','be','because','become','been',
+  'before','begin','behind','being','believe','below','benefit','best','better','between','big','book','both','break',
+  'bring','brother','budget','build','bus','business','busy','but','buy','by','call','came','can','cancel','cannot',
+  'car','care','career','careful','case','cause','center','centre','certain','certainly','chair','chance','change',
+  'check','cheers','child','children','choice','choose','city','class','clean','clear','clearly','close','club','coffee',
+  'cold','colleague','college','come','committee','common','community','company','complain','complaint','complete',
+  'concern','concerned','condition','conference','confirm','consider','contact','continue','control','convenient',
+  'cost','could','council','course','cover','create','current','currently','customer','cut','daily','date','day','days',
+  'dead','deadline','deal','dear','decide','decision','definitely','delay','delayed','deliver','department','depend',
+  'describe','design','despite','detail','details','develop','different','difficult','dinner','direct','disagree',
+  'disappointed','discuss','discussion','do','does','doing','done','door','down','drive','due','during','each','early',
+  'easy','eat','effect','effort','either','else','email','employee','end','enjoy','enough','ensure','enter','event',
+  'events','ever','every','everyone','everything','example','excellent','except','excited','excuse','expect','expensive',
+  'experience','explain','express','extra','face','facility','facilities','fact','fail','fair','faithfully','fall',
+  'family','far','fast','feel','feeling','feelings','few','field','fill','final','finally','find','fine','finish',
+  'first','fit','fix','flight','follow','following','food','for','forget','form','formal','forward','found','free',
+  'friday','friend','friends','from','front','full','fully','fun','further','future','game','garden','gave','general',
+  'get','give','glad','go','going','good','got','government','grateful','great','group','grow','guess','guy','had',
+  'half','hall','hand','happen','happened','happy','hard','has','have','having','he','health','hear','heard','hello',
+  'help','helpful','her','here','hey','hi','high','him','his','hobby','holiday','holidays','home','hope','hopefully',
+  'hospital','hot','hotel','hour','hours','house','how','however','huge','hundred','i','idea','ideas','if','important',
+  'improve','improvement','in','include','including','inconvenience','increase','indeed','inform','informal','information',
+  'instead','interest','interested','interesting','into','invite','is','issue','issues','it','its','job','join','just',
+  'keep','kind','kindly','knew','know','known','lack','land','large','last','late','later','latter','learn','least',
+  'leave','left','less','let','letter','level','library','life','like','likely','line','list','listen','little','live',
+  'local','long','look','looking','lose','loss','lot','lots','love','low','lunch','made','mail','main','mainly',
+  'make','making','man','manage','management','manager','many','map','market','matter','may','maybe','me','meal','mean',
+  'means','meantime','meet','meeting','member','members','mention','message','might','mind','minute','minutes','miss',
+  'missed','mistake','modern','moment','monday','money','month','months','more','morning','most','mostly','move','moved',
+  'much','must','my','myself','name','near','nearby','necessary','need','needs','neither','never','new','news','next',
+  'nice','night','no','none','normal','not','note','notes','nothing','notice','now','number','offer','office','often',
+  'ok','okay','old','on','once','one','only','open','opinion','opportunity','option','options','or','order','organise',
+  'organize','other','others','our','out','outside','over','overall','own','page','paid','paper','park','part','particular',
+  'party','pass','passed','past','pay','people','per','perfect','perhaps','period','permission','person','personal',
+  'phone','place','plan','plans','play','please','pleased','point','policy','poor','popular','possible','possibly',
+  'post','postpone','potential','practice','prefer','prepare','present','presentation','price','prices','private',
+  'probably','problem','problems','process','product','products','professional','program','programme','progress','project',
+  'promise','proposal','propose','provide','public','purpose','put','quality','question','questions','quick','quickly',
+  'quite','rain','raise','range','rate','rather','reach','read','reading','ready','real','really','reason','reasons',
+  'receive','received','recent','recently','recommend','record','reduce','refer','reference','refund','regard','regarding',
+  'regards','register','regret','regular','regularly','related','relax','remain','remember','remove','renovation','repair',
+  'reply','report','request','require','required','research','resident','residents','resolve','respect','respond',
+  'response','responsibility','responsible','rest','restaurant','result','results','return','review','right','risk',
+  'road','room','rule','rules','run','safe','safety','said','salary','same','saturday','save','saw','say','saying',
+  'schedule','school','science','second','secretary','section','see','seem','seen','select','send','sense','sent',
+  'sentence','serious','service','services','session','set','several','shall','share','she','short','should','show',
+  'shown','side','sign','significant','similar','simple','simply','since','sincerely','sir','situation','six','size',
+  'skill','skills','sleep','small','so','social','society','solution','some','someone','something','sometimes','soon',
+  'sorry','sort','sound','space','speak','special','specific','spend','sport','sports','staff','stand','start','started',
+  'state','statement','station','stay','step','steps','still','stop','stopped','store','story','street','stress','strong',
+  'student','students','study','studying','subject','submit','submitted','such','suggest','suggestion','suggestions',
+  'summer','sun','sunday','support','sure','surprise','system','table','take','taken','taking','talk','talking','task',
+  'tasks','tax','tea','teach','teacher','team','tell','telling','ten','term','terms','test','text','than','thank',
+  'thanks','that','the','their','them','themselves','then','there','therefore','these','they','thing','things','think',
+  'thinking','third','this','those','though','thought','three','through','thursday','time','times','to','today','together',
+  'told','tomorrow','tone','too','took','top','topic','total','touch','town','traffic','train','training','travel',
+  'trip','true','truly','try','tuesday','turn','two','type','unable','under','understand','unfortunately','university',
+  'unless','until','up','update','upon','urgent','us','use','used','useful','user','using','usually','value','various',
+  'very','view','visit','visitor','volunteer','wait','walk','want','wanted','was','water','way','ways','we','weather',
+  'website','wednesday','week','weekend','weekends','weeks','welcome','well','went','were','what','whatever','when',
+  'where','whether','which','while','who','whole','whom','whose','why','wide','will','willing','win','wish','with',
+  'within','without','woman','wonder','wonderful','word','words','work','worked','worker','workers','working','world',
+  'worried','worry','worse','worst','worth','would','write','writing','written','wrong','wrote','year','years','yes',
+  'yesterday','yet','you','young','your','yours','yourself'
+]);
+
+const STOPWORDS_FOR_RELEVANCE = new Set([
+  'write','email','about','your','what','think','should','would','could','there','their','these','those','which',
+  'where','when','with','from','that','this','have','been','were','will','they','them','some','many','more','most',
+  'very','also','just','like','into','over','after','before','because','between','about','words','recommended','time',
+  'minutes','friend','club','manager','member','members','letter','writing','informal','formal','feelings','situation'
+]);
+
+export interface Stage1ValidationResult {
+  wordCount: number;
+  wordCountStatus: 'empty' | 'too_short' | 'valid' | 'too_long';
+  isGibberish: boolean;
+  isRepetitive: boolean;
+  isIrrelevant: boolean;
+  isSeverelyInvalid: boolean;
+  maxAllowedScore: number;
+  issues: string[];
+  suggestions: string[];
+  mistakes: WritingMistake[];
+}
+
+function isLikelyEnglishWord(word: string): boolean {
+  const w = word.toLowerCase();
+  if (w.length === 1) return w === 'i' || w === 'a';
+  if (CORE_ENGLISH_WORDS.has(w) || VALID_WORDS_WHITELIST.has(w) || SPELLING_DICTIONARY[w]) return true;
+
+  // Morphological suffix stripping
+  const stems = [
+    w.replace(/(ings?|ed|es|s|ly|er|est|ment|tion|ness|able|ful|less)$/, ''),
+    w.replace(/ies$/, 'y'),
+    w.replace(/ied$/, 'y')
+  ];
+  for (const s of stems) {
+    if (s.length >= 2 && (CORE_ENGLISH_WORDS.has(s) || VALID_WORDS_WHITELIST.has(s))) {
+      return true;
+    }
+  }
+
+  // Phonotactic sanity check for legitimate English words not in the 500-word core list
+  if (!/[aeiouy]/i.test(w)) return false;
+  if (/(.)\1{2,}/i.test(w)) return false;
+  if (/[bcdfghjklmnpqrstvwxz]{5,}/i.test(w)) return false;
+  if (/^[bcdfghjklmnpqrstvwxz]{4,}/i.test(w)) return false;
+  const vowelCount = (w.match(/[aeiouy]/gi) || []).length;
+  if (w.length >= 6 && vowelCount / w.length < 0.2) return false;
+  return true;
+}
+
+export function validateWritingStage1(
+  text: string,
+  contextPrompt?: string,
+  register: 'formal' | 'informal' | 'general' = 'formal',
+  sampleAnswer?: string,
+  taskType: 'part1' | 'part2' | 'part3' | 'part4A' | 'part4B' | 'general' = 'general',
+  customRange?: { min: number; max: number }
+): Stage1ValidationResult {
+  const trimmed = (text || '').trim();
+  const words = trimmed ? trimmed.split(/\s+/).filter(Boolean) : [];
+  const wordCount = words.length;
+
+  const minWords = customRange?.min ?? (taskType === 'part4A' ? 40 : taskType === 'part4B' ? 120 : 1);
+  const maxWords = customRange?.max ?? (taskType === 'part4A' ? 60 : taskType === 'part4B' ? 150 : 999);
+
+  let wordCountStatus: 'empty' | 'too_short' | 'valid' | 'too_long' = 'valid';
+  if (wordCount === 0) wordCountStatus = 'empty';
+  else if (wordCount < minWords) wordCountStatus = 'too_short';
+  else if (wordCount > maxWords) wordCountStatus = 'too_long';
+
+  const issues: string[] = [];
+  const suggestions: string[] = [];
+  const mistakes: WritingMistake[] = [];
+
+  if (wordCount === 0) {
+    return {
+      wordCount: 0,
+      wordCountStatus: 'empty',
+      isGibberish: false,
+      isRepetitive: false,
+      isIrrelevant: false,
+      isSeverelyInvalid: true,
+      maxAllowedScore: 0,
+      issues: ['No response was submitted.'],
+      suggestions: [`Write a complete ${register} email of ${minWords}–${maxWords} words addressing all prompt requirements.`],
+      mistakes: []
+    };
+  }
+
+  // 1. Gibberish / non-English / keyboard-mashing detection
+  const alphaWords = words
+    .map((w) => w.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, ''))
+    .filter((w) => w.length > 0);
+
+  let validEnglishCount = 0;
+  let gibberishCount = 0;
+  const gibberishTokens: string[] = [];
+
+  for (const w of alphaWords) {
+    if (isLikelyEnglishWord(w)) {
+      validEnglishCount++;
+    } else {
+      gibberishCount++;
+      if (gibberishTokens.length < 5) gibberishTokens.push(w);
+    }
+  }
+
+  const gibberishRatio = alphaWords.length > 0 ? gibberishCount / alphaWords.length : 1;
+  const isGibberish =
+    alphaWords.length === 0 ||
+    gibberishRatio >= 0.4 ||
+    (gibberishCount >= 2 && validEnglishCount <= 2) ||
+    (wordCount <= 5 && gibberishCount >= 1 && validEnglishCount === 0);
+
+  if (isGibberish) {
+    const snippet = gibberishTokens.join(' ') || trimmed.slice(0, 40);
+    const idx = text.indexOf(snippet);
+    mistakes.push({
+      id: 'stage1-gibberish',
+      original: snippet,
+      replacement: '[Replace with meaningful English sentences]',
+      type: 'clarity',
+      explanation: 'Detected meaningless characters or unrecognized non-English words. Write clear, grammatical English sentences relevant to the prompt.',
+      urduExplanation: 'بے معنی الفاظ یا کی بورڈ کے بے ترتیب حروف درج کیے گئے ہیں۔ براہِ کرم موضوع کے مطابق درست انگریزی جملے لکھیں۔',
+      startIndex: idx >= 0 ? idx : 0,
+      endIndex: idx >= 0 ? idx + snippet.length : snippet.length
+    });
+    issues.push('Response contains gibberish or unrecognized meaningless characters.');
+    suggestions.push('Write genuine, meaningful English sentences that directly address the email prompt.');
+    return {
+      wordCount,
+      wordCountStatus,
+      isGibberish: true,
+      isRepetitive: false,
+      isIrrelevant: true,
+      isSeverelyInvalid: true,
+      maxAllowedScore: 4,
+      issues,
+      suggestions,
+      mistakes
+    };
+  }
+
+  // 2. Repeated meaningless words / spam detection
+  const lowerTokens = alphaWords.map((w) => w.toLowerCase());
+  const uniqueTokens = new Set(lowerTokens);
+  const uniqueRatio = lowerTokens.length > 0 ? uniqueTokens.size / lowerTokens.length : 0;
+  let maxConsecutiveRepeat = 1;
+  let curRepeat = 1;
+  for (let i = 1; i < lowerTokens.length; i++) {
+    if (lowerTokens[i] === lowerTokens[i - 1]) {
+      curRepeat++;
+      if (curRepeat > maxConsecutiveRepeat) maxConsecutiveRepeat = curRepeat;
+    } else {
+      curRepeat = 1;
+    }
+  }
+  const isRepetitive = (lowerTokens.length >= 8 && uniqueRatio < 0.35) || maxConsecutiveRepeat >= 4;
+  if (isRepetitive) {
+    issues.push('Response relies heavily on repeated words rather than varied, meaningful content.');
+    suggestions.push('Avoid repeating the same words; develop distinct points across clear sentences.');
+  }
+
+  // 3. Topic relevance check (for responses with >= 15 words)
+  let isIrrelevant = false;
+  const sourceText = `${contextPrompt || ''} ${sampleAnswer || ''}`.toLowerCase();
+  const topicKeywords = Array.from(
+    new Set(
+      (sourceText.match(/\b[a-z]{4,}\b/g) || []).filter((w) => !STOPWORDS_FOR_RELEVANCE.has(w))
+    )
+  );
+  if (wordCount >= 15 && topicKeywords.length >= 4) {
+    const studentLower = trimmed.toLowerCase();
+    const matched = topicKeywords.filter((kw) => studentLower.includes(kw));
+    if (matched.length === 0) {
+      isIrrelevant = true;
+      issues.push('Response does not appear to address the given email topic or scenario.');
+      suggestions.push('Read the notice and prompt carefully and address the specific situation, recipient, and required points.');
+    }
+  }
+
+  // 4. Word count & completeness caps
+  let maxAllowedScore = 100;
+  if (isRepetitive) maxAllowedScore = Math.min(maxAllowedScore, 15);
+  if (isIrrelevant) maxAllowedScore = Math.min(maxAllowedScore, 22);
+
+  if (taskType === 'part4A') {
+    if (wordCount < 10) maxAllowedScore = Math.min(maxAllowedScore, 12);
+    else if (wordCount < 20) maxAllowedScore = Math.min(maxAllowedScore, 32);
+    else if (wordCount < 35) maxAllowedScore = Math.min(maxAllowedScore, 55);
+    else if (wordCount < minWords) maxAllowedScore = Math.min(maxAllowedScore, 75);
+    else if (wordCount > maxWords + 20) maxAllowedScore = Math.min(maxAllowedScore, 78);
+    else if (wordCount > maxWords) maxAllowedScore = Math.min(maxAllowedScore, 88);
+  } else if (taskType === 'part4B') {
+    if (wordCount < 15) maxAllowedScore = Math.min(maxAllowedScore, 10);
+    else if (wordCount < 40) maxAllowedScore = Math.min(maxAllowedScore, 30);
+    else if (wordCount < 80) maxAllowedScore = Math.min(maxAllowedScore, 55);
+    else if (wordCount < minWords) maxAllowedScore = Math.min(maxAllowedScore, 74);
+    else if (wordCount > maxWords + 25) maxAllowedScore = Math.min(maxAllowedScore, 78);
+    else if (wordCount > maxWords) maxAllowedScore = Math.min(maxAllowedScore, 88);
+  }
+
+  if (wordCountStatus === 'too_short') {
+    issues.push(`Response is too short (${wordCount} words; target is ${minWords}–${maxWords} words).`);
+    suggestions.push(`Expand your response to ${minWords}–${maxWords} words so all required details are covered.`);
+  } else if (wordCountStatus === 'too_long') {
+    issues.push(`Response exceeds the word limit (${wordCount} words; target is ${minWords}–${maxWords} words).`);
+    suggestions.push(`Trim unnecessary details to stay within ${minWords}–${maxWords} words.`);
+  }
+
+  // 5. Email structure & register checks (for Part 4A / 4B)
+  if (taskType === 'part4A' || taskType === 'part4B') {
+    const hasGreeting = /^(hi|hey|hello|dear)\b/i.test(trimmed);
+    const hasSignOff = /(regards|sincerely|faithfully|best wishes|take care|cheers|love|best|see you|talk soon|yours)\b/i.test(trimmed);
+    if (!hasGreeting) {
+      maxAllowedScore = Math.min(maxAllowedScore, 82);
+      issues.push('Missing an appropriate email greeting.');
+      suggestions.push(
+        register === 'formal'
+          ? 'Open with a formal salutation such as "Dear Sir/Madam," or "Dear [Title/Name],".'
+          : 'Start with a friendly greeting such as "Hi [Name]," or "Hey [Name],".'
+      );
+    }
+    if (!hasSignOff) {
+      maxAllowedScore = Math.min(maxAllowedScore, 84);
+      issues.push('Missing an appropriate email closing / sign-off.');
+      suggestions.push(
+        register === 'formal'
+          ? 'End with a formal closing such as "Yours sincerely," or "Yours faithfully,".'
+          : 'End with a warm informal closing such as "Take care," or "Best wishes,".'
+      );
+    }
+  }
+
+  return {
+    wordCount,
+    wordCountStatus,
+    isGibberish,
+    isRepetitive,
+    isIrrelevant,
+    isSeverelyInvalid: isRepetitive || maxAllowedScore <= 15,
+    maxAllowedScore,
+    issues,
+    suggestions,
+    mistakes
+  };
+}
+
 /**
  * Client-Side Linguistic Analyzer
  * Analyzes student's text, locates all spelling, grammar, punctuation, sentence structure,
@@ -1315,22 +1637,34 @@ export function analyzeTextClientSide(
   contextPrompt?: string,
   register: 'formal' | 'informal' | 'general' = 'formal',
   sampleAnswer?: string,
-  taskType: 'part1' | 'part2' | 'part3' | 'part4A' | 'part4B' | 'general' = 'general'
+  taskType: 'part1' | 'part2' | 'part3' | 'part4A' | 'part4B' | 'general' = 'general',
+  customRange?: { min: number; max: number }
 ): WritingFeedbackResult {
-  if (!text || !text.trim()) {
+  const stage1 = validateWritingStage1(text, contextPrompt, register, sampleAnswer, taskType, customRange);
+
+  if (stage1.wordCount === 0 || stage1.isGibberish) {
     return {
       originalText: text || '',
-      mistakes: [],
+      mistakes: stage1.mistakes,
       improvedFullAnswer: sampleAnswer || '',
       benchmarkModelAnswer: sampleAnswer,
-      benchmarkComparisonNotes: sampleAnswer ? 'No student response was submitted for comparative analysis.' : undefined,
-      score: 0,
-      bandRating: 'Beginner',
-      toneRegister: register === 'formal' ? 'Formal' : 'Informal',
+      benchmarkComparisonNotes: stage1.issues.join(' '),
+      score: stage1.isGibberish ? Math.min(4, stage1.maxAllowedScore) : 0,
+      bandRating: stage1.wordCount === 0 ? 'Unattempted' : 'A0 / Invalid',
+      toneRegister: register === 'informal' ? 'Informal' : 'Formal',
       grammarScore: 0,
       vocabularyScore: 0,
       cohesionScore: 0,
-      summaryFeedback: 'No text was submitted for analysis.'
+      taskAchievementScore: 0,
+      wordCount: stage1.wordCount,
+      wordCountStatus: stage1.wordCountStatus,
+      validationIssues: stage1.issues,
+      improvementSuggestions: stage1.suggestions,
+      summaryFeedback: stage1.issues.join(' '),
+      urduSummary:
+        stage1.wordCount === 0
+          ? 'کوئی جواب درج نہیں کیا گیا۔'
+          : 'بے معنی یا غلط الفاظ درج کیے گئے ہیں۔ براہِ کرم موضوع کے مطابق درست انگریزی میں مکمل ای میل لکھیں۔'
     };
   }
 
@@ -1590,51 +1924,70 @@ export function analyzeTextClientSide(
   // Ensure capitalization of sentence starts
   improvedFullAnswer = improvedFullAnswer.replace(/(^\s*|[.!?]\s+)([a-z])/g, (_, p1, p2) => p1 + p2.toUpperCase());
 
-  // Calculate scores based on error density and task requirements
+  // Calculate scores based on Stage 1 deterministic validation + error density
   const totalMistakes = mistakes.length;
 
-  let baseScore = 95;
+  let baseScore = 92;
   if (taskType === 'part1') {
-    // Part 1: Clean short answers get 100%
-    baseScore = totalMistakes === 0 ? 100 : Math.max(50, 100 - totalMistakes * 15);
+    baseScore = totalMistakes === 0 ? 100 : Math.max(40, 100 - totalMistakes * 15);
   } else if (taskType === 'part2' || taskType === 'part3') {
-    baseScore = totalMistakes === 0 ? 98 : Math.max(55, 95 - totalMistakes * 8);
+    baseScore = totalMistakes === 0 ? 96 : Math.max(40, 94 - totalMistakes * 8);
   } else {
-    baseScore -= totalMistakes * 5;
-    if (baseScore < 45) baseScore = 45;
-    if (baseScore > 98) baseScore = 98;
+    baseScore -= totalMistakes * 6;
+    if (stage1.issues.length > 0 && totalMistakes === 0) {
+      baseScore -= Math.min(20, stage1.issues.length * 8);
+    }
+    baseScore = Math.max(5, Math.min(96, baseScore));
   }
 
-  let bandRating = 'CA Professional';
-  if (baseScore < 60) bandRating = 'Beginner';
-  else if (baseScore < 78) bandRating = 'Intermediate';
+  // Enforce strict Stage 1 deterministic cap (prevents high scores on short/repetitive/irrelevant text)
+  baseScore = Math.min(baseScore, stage1.maxAllowedScore);
 
-  const grammarErrors = mistakes.filter(m => m.type === 'grammar' || m.type === 'sentence_structure').length;
+  let bandRating = 'CA Professional';
+  if (baseScore < 15) bandRating = 'A0 / Invalid';
+  else if (baseScore < 45) bandRating = 'Beginner (A1/A2)';
+  else if (baseScore < 65) bandRating = 'Intermediate (B1)';
+  else if (baseScore < 80) bandRating = 'Upper-Intermediate (B2)';
+
+  const grammarErrors = mistakes.filter(m => m.type === 'grammar' || m.type === 'sentence_structure' || m.type === 'subject_verb_agreement').length;
   const spellingErrors = mistakes.filter(m => m.type === 'spelling').length;
-  const toneErrors = mistakes.filter(m => m.type === 'tone' || m.type === 'word_choice').length;
+  const toneErrors = mistakes.filter(m => m.type === 'tone' || m.type === 'word_choice' || m.type === 'formatting').length;
   const clarityErrors = mistakes.filter(m => m.type === 'clarity').length;
 
-  const grammarScore = Math.max(50, 95 - grammarErrors * 9);
-  const vocabularyScore = Math.max(50, 95 - (spellingErrors * 8 + toneErrors * 5));
-  const cohesionScore = Math.max(60, 90 - (totalMistakes * 3 + clarityErrors * 4));
+  const capSubscore = (raw: number) => Math.min(raw, Math.max(10, stage1.maxAllowedScore));
+  const grammarScore = capSubscore(Math.max(10, 94 - grammarErrors * 10));
+  const vocabularyScore = capSubscore(Math.max(10, 94 - (spellingErrors * 10 + toneErrors * 6)));
+  const cohesionScore = capSubscore(Math.max(10, 90 - (totalMistakes * 4 + clarityErrors * 6)));
+  const taskAchievementScore = Math.min(stage1.maxAllowedScore, stage1.isIrrelevant ? 15 : stage1.wordCountStatus === 'valid' ? 92 : 55);
 
   const detectedCategories: string[] = [];
   if (grammarErrors > 0) detectedCategories.push(`${grammarErrors} grammar/structure`);
   if (spellingErrors > 0) detectedCategories.push(`${spellingErrors} spelling`);
-  if (toneErrors > 0) detectedCategories.push(`${toneErrors} word choice/tone`);
+  if (toneErrors > 0) detectedCategories.push(`${toneErrors} word choice/tone/formatting`);
   if (clarityErrors > 0) detectedCategories.push(`${clarityErrors} clarity`);
 
-  const summaryFeedback = totalMistakes === 0
-    ? (taskType === 'part1'
-        ? 'Excellent! Valid, concise response accurately provided with correct spelling.'
-        : 'Outstanding response! Demonstrates grammatical accuracy, appropriate vocabulary choice, and compliant tone register matching the benchmark model.')
-    : `Identified ${totalMistakes} writing ${totalMistakes === 1 ? 'issue' : 'issues'} (${detectedCategories.join(', ')}). Review the highlighted errors below and examine how the improved version aligns with the suggested answer.`;
+  const allSuggestions = [...stage1.suggestions];
+  if (totalMistakes > 0) {
+    allSuggestions.push(`Fix the ${totalMistakes} highlighted ${detectedCategories.join(', ')} issue(s) shown in the mistake breakdown.`);
+  }
 
-  const urduSummary = totalMistakes === 0
-    ? (taskType === 'part1'
-        ? 'بہترین جواب! معلومات بالکل درست اور واضح فراہم کی گئی ہیں۔'
-        : 'شاندار تحریر! گرامر اور الفاظ کا چناؤ بالکل درست ہے۔')
-    : `آپ کی تحریر میں ${totalMistakes} غلطیاں نوٹ کی گئی ہیں۔ ہر غلطی کی تصحیح اور مکمل بہتر ورژن نیچے فراہم کر دیا گیا ہے۔`;
+  const summaryFeedback =
+    stage1.issues.length > 0
+      ? `${stage1.issues.join(' ')}${totalMistakes > 0 ? ` Additionally, detected ${totalMistakes} writing issue(s) (${detectedCategories.join(', ')}).` : ''}`
+      : totalMistakes === 0
+      ? (taskType === 'part1'
+          ? 'Valid, concise response accurately provided with correct spelling.'
+          : 'Strong response! Demonstrates grammatical accuracy, appropriate vocabulary choice, and compliant tone register.')
+      : `Identified ${totalMistakes} writing ${totalMistakes === 1 ? 'issue' : 'issues'} (${detectedCategories.join(', ')}). Review the highlighted errors below and examine how the improved version aligns with the suggested answer.`;
+
+  const urduSummary =
+    stage1.issues.length > 0
+      ? `آپ کی تحریر میں اہم مسائل نوٹ کیے گئے ہیں: ${stage1.issues.join(' ')}`
+      : totalMistakes === 0
+      ? (taskType === 'part1'
+          ? 'بہترین جواب! معلومات بالکل درست اور واضح فراہم کی گئی ہیں۔'
+          : 'شاندار تحریر! گرامر اور الفاظ کا چناؤ بالکل درست ہے۔')
+      : `آپ کی تحریر میں ${totalMistakes} غلطیاں نوٹ کی گئی ہیں۔ ہر غلطی کی تصحیح اور مکمل بہتر ورژن نیچے فراہم کر دیا گیا ہے۔`;
 
   const benchmarkNotes = generateBenchmarkComparisonNotes(text, sampleAnswer, undefined, register, taskType);
 
@@ -1650,6 +2003,11 @@ export function analyzeTextClientSide(
     grammarScore,
     vocabularyScore,
     cohesionScore,
+    taskAchievementScore,
+    wordCount: stage1.wordCount,
+    wordCountStatus: stage1.wordCountStatus,
+    validationIssues: stage1.issues,
+    improvementSuggestions: allSuggestions,
     summaryFeedback,
     urduSummary
   };
@@ -1657,26 +2015,46 @@ export function analyzeTextClientSide(
 
 /**
  * Async Writing Evaluation
- * Leverages Gemini 2.5 Flash if available, augmented with client-side fallback
- * to guarantee instantaneous, robust mistake detection and improved full answers.
+ * Two-stage evaluation:
+ * Stage 1: Deterministic validation (empty, gibberish, repetition, relevance, word limits, structure).
+ * Stage 2: Gemini AI qualitative assessment using WRITING_MARKING_GUIDE, capped by Stage 1 rules.
  */
 export async function analyzeWritingWithMistakes(
   text: string,
-  scenarioContext?: { title?: string; prompt?: string; recipient?: string; sampleAnswer?: string; taskType?: 'part1' | 'part2' | 'part3' | 'part4A' | 'part4B' | 'general' },
+  scenarioContext?: {
+    title?: string;
+    prompt?: string;
+    recipient?: string;
+    sampleAnswer?: string;
+    taskType?: 'part1' | 'part2' | 'part3' | 'part4A' | 'part4B' | 'general';
+    customRange?: { min: number; max: number };
+    contextNotice?: string;
+  },
   targetRegister: 'formal' | 'informal' | 'general' = 'formal'
 ): Promise<WritingFeedbackResult> {
   const taskType = scenarioContext?.taskType || 'general';
   const isShortOrInformalPart = taskType === 'part1' || taskType === 'part2' || taskType === 'part3';
 
-  const fallback = analyzeTextClientSide(
+  const stage1 = validateWritingStage1(
     text,
-    scenarioContext?.prompt,
+    `${scenarioContext?.prompt || ''} ${scenarioContext?.contextNotice || ''}`,
     targetRegister,
     scenarioContext?.sampleAnswer,
-    taskType
+    taskType,
+    scenarioContext?.customRange
   );
 
-  if (!text || !text.trim()) {
+  const fallback = analyzeTextClientSide(
+    text,
+    `${scenarioContext?.prompt || ''} ${scenarioContext?.contextNotice || ''}`,
+    targetRegister,
+    scenarioContext?.sampleAnswer,
+    taskType,
+    scenarioContext?.customRange
+  );
+
+  // Stage 1 hard stop: never award AI marks for empty or gibberish text
+  if (stage1.wordCount === 0 || stage1.isGibberish) {
     return fallback;
   }
 
@@ -1819,9 +2197,16 @@ ${text}
 
       mappedMistakes.sort((a, b) => a.startIndex - b.startIndex);
 
-      const parsedScore = typeof aiResponse.score === 'number'
+      const rawParsedScore = typeof aiResponse.score === 'number'
         ? aiResponse.score
         : (parseInt(aiResponse.score, 10) || fallback.score);
+      const parsedScore = Math.max(0, Math.min(rawParsedScore, stage1.maxAllowedScore));
+
+      let resolvedBand = aiResponse.bandRating || fallback.bandRating;
+      if (parsedScore < 15) resolvedBand = 'A0 / Invalid';
+      else if (parsedScore < 45) resolvedBand = 'Beginner (A1/A2)';
+      else if (parsedScore < 65) resolvedBand = 'Intermediate (B1)';
+      else if (parsedScore < 80) resolvedBand = 'Upper-Intermediate (B2)';
 
       return {
         originalText: text,
@@ -1830,11 +2215,17 @@ ${text}
         benchmarkModelAnswer: scenarioContext?.sampleAnswer || fallback.benchmarkModelAnswer,
         benchmarkComparisonNotes: aiResponse.benchmarkComparisonNotes || fallback.benchmarkComparisonNotes,
         score: parsedScore,
-        bandRating: aiResponse.bandRating || fallback.bandRating,
+        bandRating: resolvedBand,
         toneRegister: aiResponse.toneRegister || fallback.toneRegister,
-        grammarScore: typeof aiResponse.grammarScore === 'number' ? aiResponse.grammarScore : fallback.grammarScore,
-        vocabularyScore: typeof aiResponse.vocabularyScore === 'number' ? aiResponse.vocabularyScore : fallback.vocabularyScore,
-        cohesionScore: typeof aiResponse.cohesionScore === 'number' ? aiResponse.cohesionScore : fallback.cohesionScore,
+        grammarScore: Math.min(typeof aiResponse.grammarScore === 'number' ? aiResponse.grammarScore : fallback.grammarScore, stage1.maxAllowedScore),
+        vocabularyScore: Math.min(typeof aiResponse.vocabularyScore === 'number' ? aiResponse.vocabularyScore : fallback.vocabularyScore, stage1.maxAllowedScore),
+        cohesionScore: Math.min(typeof aiResponse.cohesionScore === 'number' ? aiResponse.cohesionScore : fallback.cohesionScore, stage1.maxAllowedScore),
+        taskAchievementScore: fallback.taskAchievementScore,
+        wordCount: stage1.wordCount,
+        wordCountStatus: stage1.wordCountStatus,
+        validationIssues: stage1.issues,
+        improvementSuggestions: fallback.improvementSuggestions,
+        usedAiFallback: false,
         summaryFeedback: aiResponse.summaryFeedback || aiResponse.summary || fallback.summaryFeedback,
         urduSummary: aiResponse.urduSummary || aiResponse.urduExplanation || fallback.urduSummary
       };
@@ -1843,7 +2234,7 @@ ${text}
     console.warn('[analyzeWritingWithMistakes] Gemini API analysis fallback to client analysis:', err);
   }
 
-  return fallback;
+  return { ...fallback, usedAiFallback: true };
 }
 
 /**

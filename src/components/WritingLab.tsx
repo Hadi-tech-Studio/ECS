@@ -1,358 +1,427 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  PenTool, 
-  Sparkles, 
-  CheckCircle2, 
-  AlertCircle, 
-  Gauge, 
-  Sliders, 
-  RefreshCw, 
-  FileText, 
-  Send, 
-  Copy, 
-  BookOpen, 
-  ArrowRight,
+import {
+  PenTool,
+  CheckCircle2,
+  AlertCircle,
+  Gauge,
+  RefreshCw,
+  FileText,
+  Copy,
+  BookOpen,
   ShieldAlert,
   Loader2,
   Check,
-  ArrowLeft
+  ArrowLeft,
+  Shuffle,
+  ListChecks,
+  Mail,
+  RotateCcw
 } from 'lucide-react';
-import { WritingScenario, WritingEvaluation } from '../types';
-import { MOCK_WRITING_SCENARIOS, MOCK_WRITING_EVALUATION } from '../data/mockData';
-import { 
-  getRandomPdfWritingScenario, 
-  getAllPdfWritingScenarios,
-  PDF_FORMAL_EMAIL_TOPICS,
-  PDF_INFORMAL_EMAIL_TOPICS
-} from '../data/aptisPdfEmailTopics';
-import { callGeminiAPI } from '../lib/api-handler';
+import { WRITING_TESTS, WRITING_MARKING_GUIDE } from '../data/writingQuestionBank';
+import { AptisWritingModule } from '../types';
 import { analyzeWritingWithMistakes, WritingFeedbackResult } from '../lib/writingFeedback';
 import { WritingFeedbackDisplay } from './WritingFeedbackDisplay';
+
+export type EmailPracticeCategory = 'informal' | 'formal';
 
 interface WritingLabProps {
   onBackToMain?: () => void;
 }
 
+const SEEN_KEY_PREFIX = 'ECS_WRITING_LAB_SEEN_';
+
+function readSeenTests(category: EmailPracticeCategory): number[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(`${SEEN_KEY_PREFIX}${category}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSeenTests(category: EmailPracticeCategory, nums: number[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(`${SEEN_KEY_PREFIX}${category}`, JSON.stringify(nums));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function pickNextUnseenTestNumber(category: EmailPracticeCategory, currentTestNum?: number): number {
+  const seen = new Set(readSeenTests(category));
+  const allNums = WRITING_TESTS.map((_, idx) => idx + 1);
+  let candidates = allNums.filter((num) => !seen.has(num) && num !== currentTestNum);
+  if (candidates.length === 0) {
+    // Cycle complete — reset seen history (excluding current so we don't repeat immediately)
+    saveSeenTests(category, currentTestNum ? [currentTestNum] : []);
+    candidates = allNums.filter((num) => num !== currentTestNum);
+  }
+  const chosen = candidates[Math.floor(Math.random() * candidates.length)] || 1;
+  const updated = Array.from(new Set([...readSeenTests(category), chosen]));
+  saveSeenTests(category, updated);
+  return chosen;
+}
+
 export const WritingLab: React.FC<WritingLabProps> = ({ onBackToMain }) => {
-  const [seenScenarioIds, setSeenScenarioIds] = useState<Set<string>>(() => new Set());
-  const [currentScenario, setCurrentScenario] = useState<WritingScenario>(() => {
-    const sc = getRandomPdfWritingScenario();
-    return sc;
-  });
+  const [category, setCategory] = useState<EmailPracticeCategory>('informal');
+  const [testNumber, setTestNumber] = useState<number>(() => pickNextUnseenTestNumber('informal'));
+  const [showTopicBrowser, setShowTopicBrowser] = useState<boolean>(false);
+
   const [studentText, setStudentText] = useState<string>('');
-  const [isGeneratingScenario, setIsGeneratingScenario] = useState<boolean>(false);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
-  const [evaluation, setEvaluation] = useState<WritingEvaluation | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [feedbackResult, setFeedbackResult] = useState<WritingFeedbackResult | null>(null);
   const [copiedSample, setCopiedSample] = useState<boolean>(false);
 
-  // Word & Character count computation
+  const currentModule: AptisWritingModule = useMemo(() => {
+    return WRITING_TESTS[testNumber - 1] || WRITING_TESTS[0];
+  }, [testNumber]);
+
+  const activeTask = category === 'informal' ? currentModule.part4.taskA : currentModule.part4.taskB;
+  const targetMinWords = activeTask.minWords || (category === 'informal' ? 40 : 120);
+  const targetMaxWords = activeTask.maxWords || (category === 'informal' ? 60 : 150);
+  const recipientLabel =
+    category === 'informal'
+      ? `Friend (${currentModule.part4.friendName || 'Friend'})`
+      : currentModule.part4.recipientTitle || currentModule.part4.recipientName || 'Club Manager';
+  const taskTitle = `Test ${testNumber}: ${currentModule.part4.clubName} — ${
+    category === 'informal' ? 'Informal Email (Task A)' : 'Formal Email (Task B)'
+  }`;
+  const markingGuide =
+    category === 'informal' ? WRITING_MARKING_GUIDE.part4.taskA : WRITING_MARKING_GUIDE.part4.taskB;
+
   const wordCount = useMemo(() => {
     return studentText.trim() ? studentText.trim().split(/\s+/).filter(Boolean).length : 0;
   }, [studentText]);
 
-  const charCount = useMemo(() => {
-    return studentText.length;
-  }, [studentText]);
+  const charCount = useMemo(() => studentText.length, [studentText]);
 
-  // Target word count based on current scenario
-  const targetMinWords = currentScenario.requiredWordCount?.min || 120;
-  const targetMaxWords = currentScenario.requiredWordCount?.max || 150;
   const isWordCountValid = wordCount >= targetMinWords && wordCount <= targetMaxWords;
   const isTooShort = wordCount > 0 && wordCount < targetMinWords;
   const isTooLong = wordCount > targetMaxWords;
 
-  // Step 3 Requirement 1: Scenario Prompt Generator strictly based on PDF topics
-  const handleGenerateRandomScenario = async () => {
-    setIsGeneratingScenario(true);
-
-    // Pick a non-repeating scenario from the PDF topics
-    const nextSeen = new Set(seenScenarioIds);
-    nextSeen.add(currentScenario.id);
-    const proceduralFallback = getRandomPdfWritingScenario(nextSeen);
-
-    const systemPrompt = `You are a Lead Examiner for the Aptis General Writing Test and ECS Writing Section.
-Generate an authentic, high-impact email writing scenario strictly based on the official 50 topics from the PDF:
-Formal Email Topics (1-30):
-1. Request for Sponsorship for a College Event, 2. Invitation to a Company for a Seminar, 3. Request for an Internship Opportunity, 4. Application for a Job, 5. Request for Industrial Visit, 6. Invitation to a Guest Speaker, 7. Complaint About Poor Service, 8. Request for a Business Meeting, 9. Proposal for a Corporate Social Responsibility (CSR) Event, 10. Request for Financial Assistance, 11. Invitation to a Company for a Career Fair, 12. Request for a Training Session, 13. Inquiry About Professional Courses, 14. Complaint About Defective Products, 15. Request for Extension of a Deadline, 16. Follow-up on a Job Application, 17. Request for Business Collaboration, 18. Invitation to a Corporate Conference, 19. Request for a Letter of Recommendation, 20. Apology for a Delayed Submission, 21. Request for Permission to Organize an Event, 22. Inquiry About a Company's Services, 23. Proposal for a New Business Idea, 24. Request for Employee Training, 25. Invitation to a Business Partner, 26. Notification of a Change in Meeting Schedule, 27. Request for Quotation, 28. Response to a Customer Complaint, 29. Request for Leave, 30. Thank-You Email After a Business Meeting.
-Informal Email Topics (31-50):
-31. Inviting a Friend to a Birthday Party, 32. Congratulating a Friend on Success, 33. Thanking a Friend for Help, 34. Apologizing to a Friend, 35. Inviting a Friend to Spend Holidays, 36. Advising a Friend About Career Choices, 37. Sharing Your Exam Results, 38. Describing Your First Day at College, 39. Sharing Your Hostel Experience, 40. Inviting a Friend to a Family Function, 41. Congratulating a Friend on a New Job, 42. Advising a Friend on Exam Preparation, 43. Sharing Your Experience of a College Event, 44. Thanking a Friend for a Gift, 45. Inviting a Friend to a Study Session, 46. Sharing Your Experience of an Educational Trip, 47. Advising a Friend on Time Management, 48. Comforting a Friend After Failure, 49. Sharing Your Future Career Plans, 50. Telling a Friend About Your New College or Academy.
-
-CRITICAL RULES:
-1. ONLY select one topic from the 50 PDF topics listed above.
-2. DO NOT include accounting, auditing, or related topics (no balance sheets, audit firms, ISA, IFRS, or petty cash).
-3. If formal topic (1-30), word count must be 120-150 words. If informal topic (31-50), word count must be 40-60 words.
-
-Return pure JSON matching this exact structure:
-{
-  "id": "pdf-sc-dynamic",
-  "title": "Title including official topic number (e.g. Request for Sponsorship for a College Event (Topic #1))",
-  "role": "Your role",
-  "recipient": "Recipient name and title",
-  "scenario": "Detailed 3-4 sentence scenario description strictly aligned with the PDF topic...",
-  "requiredWordCount": { "min": 120, "max": 150 },
-  "keyPoints": [
-    "Key requirement 1",
-    "Key requirement 2",
-    "Key requirement 3",
-    "Key requirement 4"
-  ],
-  "sampleModelAnswer": "A pristine model answer email adhering strictly to appropriate register."
-}`;
-
-    const userPrompt = `Generate a fresh, non-repeating scenario selected from the PDF topics now. Timestamp: ${Date.now()}`;
-
-    try {
-      const generated = await callGeminiAPI<WritingScenario>(systemPrompt, userPrompt, proceduralFallback);
-      if (
-        generated && 
-        generated.title && 
-        generated.scenario &&
-        !generated.scenario.toLowerCase().includes('audit') &&
-        !generated.scenario.toLowerCase().includes('accounting')
-      ) {
-        setCurrentScenario(generated);
-        setSeenScenarioIds(prev => new Set(prev).add(generated.id));
-        setEvaluation(null);
-        setFeedbackResult(null);
-      } else {
-        setCurrentScenario(proceduralFallback);
-        setSeenScenarioIds(prev => new Set(prev).add(proceduralFallback.id));
-        setEvaluation(null);
-        setFeedbackResult(null);
-      }
-    } catch (e) {
-      console.warn('Scenario generation fallback used:', e);
-      setCurrentScenario(proceduralFallback);
-      setSeenScenarioIds(prev => new Set(prev).add(proceduralFallback.id));
-      setEvaluation(null);
-      setFeedbackResult(null);
-    } finally {
-      setIsGeneratingScenario(false);
-    }
+  const handleCategoryChange = (nextCategory: EmailPracticeCategory) => {
+    if (nextCategory === category) return;
+    setCategory(nextCategory);
+    setTestNumber(pickNextUnseenTestNumber(nextCategory));
+    setStudentText('');
+    setFeedbackResult(null);
+    setAnalysisError(null);
+    setShowTopicBrowser(false);
   };
 
-  // Step 3 Requirement 3 & 4: Diagnostic Feedback Dashboard with safe fallback
+  const handleNextRandomTopic = () => {
+    const nextNum = pickNextUnseenTestNumber(category, testNumber);
+    setTestNumber(nextNum);
+    setStudentText('');
+    setFeedbackResult(null);
+    setAnalysisError(null);
+  };
+
+  const handleSelectSpecificTopic = (num: number) => {
+    setTestNumber(num);
+    const updated = Array.from(new Set([...readSeenTests(category), num]));
+    saveSeenTests(category, updated);
+    setStudentText('');
+    setFeedbackResult(null);
+    setAnalysisError(null);
+    setShowTopicBrowser(false);
+  };
+
   const handleAnalyzeWriting = async () => {
     if (!studentText.trim()) return;
     setIsAnalyzing(true);
+    setAnalysisError(null);
 
     try {
       const detailedFeedback = await analyzeWritingWithMistakes(
         studentText,
-        { title: currentScenario.title, prompt: currentScenario.scenario, recipient: currentScenario.recipient },
-        'formal'
+        {
+          title: taskTitle,
+          prompt: activeTask.prompt,
+          contextNotice: currentModule.part4.contextNotice,
+          recipient: recipientLabel,
+          sampleAnswer: activeTask.sampleAnswer,
+          taskType: category === 'informal' ? 'part4A' : 'part4B',
+          customRange: { min: targetMinWords, max: targetMaxWords }
+        },
+        category
       );
       setFeedbackResult(detailedFeedback);
 
-      const evalResult: WritingEvaluation = {
-        score: detailedFeedback.score,
-        bandRating: (detailedFeedback.bandRating as any) || 'B2',
-        toneRegister: (detailedFeedback.toneRegister as any) || 'Formal',
-        grammarScore: detailedFeedback.grammarScore,
-        vocabularyScore: detailedFeedback.vocabularyScore,
-        cohesionScore: detailedFeedback.cohesionScore,
-        summaryFeedback: detailedFeedback.summaryFeedback,
-        urduSummary: detailedFeedback.urduSummary,
-        sentences: detailedFeedback.mistakes.map(m => ({
-          originalSentence: m.original,
-          correctedSentence: m.replacement,
-          errorType: m.type === 'spelling' ? 'Spelling Mistake' :
-                     m.type === 'capitalization' ? 'Capitalization Error' :
-                     m.type === 'subject_verb_agreement' ? 'Subject-Verb Agreement' :
-                     m.type === 'punctuation' ? 'Punctuation Error' :
-                     m.type === 'formatting' ? 'Formatting & Layout' :
-                     m.type === 'grammar' ? 'Grammar Mistake' :
-                     m.type === 'word_choice' ? 'Word Choice' :
-                     m.type === 'sentence_structure' ? 'Sentence Structure' :
-                     m.type === 'clarity' ? 'Clarity & Conciseness' : 'Tone / Register Error',
-          explanation: m.explanation,
-          urduExplanation: m.urduExplanation
-        }))
-      };
-      setEvaluation(evalResult);
-
-      // Save to localStorage for Dashboard
       try {
         const prevStr = localStorage.getItem('icap_writing_results');
         const prev = prevStr ? JSON.parse(prevStr) : [];
         prev.unshift({
           date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-          scenarioTitle: currentScenario.title,
-          score: evalResult.score,
-          bandRating: evalResult.bandRating,
-          toneRegister: evalResult.toneRegister,
+          scenarioTitle: taskTitle,
+          score: detailedFeedback.score,
+          bandRating: detailedFeedback.bandRating,
+          toneRegister: detailedFeedback.toneRegister,
           wordCount
         });
         localStorage.setItem('icap_writing_results', JSON.stringify(prev.slice(0, 15)));
-      } catch (e) {
-        console.warn('Could not store writing result:', e);
+      } catch {
+        // Ignore storage errors
       }
-    } catch (e) {
-      console.warn('Using fallback writing evaluation:', e);
-      setEvaluation(MOCK_WRITING_EVALUATION);
+    } catch {
+      setAnalysisError('Unable to complete AI qualitative assessment right now. Please retry.');
+      setFeedbackResult(null);
     } finally {
       setIsAnalyzing(false);
     }
   };
 
   const handleCopyModelAnswer = () => {
-    if (currentScenario.sampleModelAnswer) {
-      if (navigator?.clipboard?.writeText) {
-        navigator.clipboard.writeText(currentScenario.sampleModelAnswer)
-          .then(() => {
-            setCopiedSample(true);
-            setTimeout(() => setCopiedSample(false), 2000);
-          })
-          .catch((err) => {
-            console.warn('Clipboard copy prevented or failed:', err);
-          });
-      }
+    if (activeTask.sampleAnswer && navigator?.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(activeTask.sampleAnswer)
+        .then(() => {
+          setCopiedSample(true);
+          setTimeout(() => setCopiedSample(false), 2000);
+        })
+        .catch(() => {});
     }
-  };
-
-  const handleUseSampleDraft = () => {
-    setStudentText(
-      `Dear Mr. Tariq,\n\nI am writing this email to telling you that audit is late. The warehouse guy said we cannot count goods due to safety issues. Also computer ERP system stopped working yesterday morning.\n\nWe have worked in night to finish fast with the workers. Please give us two more days to give report to the firm.\n\nThanks and regards,\nAudit Senior`
-    );
   };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      
       {/* Back to Main Page Navigation */}
       {onBackToMain && (
         <div className="flex items-center">
           <button
             onClick={onBackToMain}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 text-xs font-bold transition-all duration-75 shadow cursor-pointer touch-manipulation active:scale-[0.98]"
-            title="Return to Main Practice Exam Page"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 text-xs font-bold transition-all cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 text-blue-400" />
-            <span>← Back to Main Page</span>
+            <span>Back to Main Page</span>
           </button>
         </div>
       )}
 
       {/* HEADER SECTION */}
-      <div className="bg-slate-900 text-white rounded-3xl p-5 sm:p-6 shadow-xl border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-slate-900 text-white rounded-3xl p-5 sm:p-6 shadow-xl border border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40">
-              AI Writing & Email Lab
+              ICAP ECS Writing Practice
             </span>
-            <span className="text-xs text-slate-400">Target: 120–150 Words Formal Business Register</span>
+            <span className="text-xs text-slate-300 font-semibold">
+              Required Word Limit: {targetMinWords}–{targetMaxWords} words ({category === 'informal' ? 'Informal' : 'Formal'} Register)
+            </span>
           </div>
           <h1 className="text-xl sm:text-2xl font-display font-extrabold text-white">
-            ICAP CA Business Writing & Diagnostic Evaluator
+            Email Writing Practice &amp; Diagnostic Evaluator
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
-            Practice authentic formal and informal email writing strictly based on official exam topics. Receive sentence-by-sentence heatmap correction and diagnostic feedback.
+            Practice all 70 original ICAP ECS Part 4 email tasks (35 Informal + 35 Formal) with strict two-stage validation, mistake detection, and official model answers.
           </p>
         </div>
 
-        {/* Generate Random Scenario Button (Requirement 1) */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowTopicBrowser((prev) => !prev)}
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-all cursor-pointer"
+          >
+            <ListChecks className="w-4 h-4 text-blue-400" />
+            <span>{showTopicBrowser ? 'Hide Topic List' : 'Browse All 35 Topics'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleNextRandomTopic}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-500 hover:bg-blue-400 text-slate-950 shadow-lg shadow-blue-500/20 transition-all cursor-pointer"
+          >
+            <Shuffle className="w-4 h-4" />
+            <span>Next Random Topic</span>
+          </button>
+        </div>
+      </div>
+
+      {/* TWO SEPARATE EMAIL PRACTICE CATEGORIES */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <button
-          onClick={handleGenerateRandomScenario}
-          disabled={isGeneratingScenario}
-          className="flex items-center justify-center gap-2 px-5 py-3 rounded-2xl text-xs sm:text-sm font-bold bg-blue-500 hover:bg-blue-400 text-slate-950 shadow-lg shadow-blue-500/20 transition-all duration-75 cursor-pointer touch-manipulation active:scale-[0.98] disabled:opacity-50"
+          type="button"
+          onClick={() => handleCategoryChange('informal')}
+          className={`text-left p-5 rounded-2xl border-2 transition-all cursor-pointer ${
+            category === 'informal'
+              ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/30 shadow-md'
+              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300'
+          }`}
         >
-          {isGeneratingScenario ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Generating Scenario...</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-4 h-4" />
-              <span>Generate Random Email Scenario</span>
-            </>
-          )}
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+              <Mail className="w-4 h-4" /> Category A &bull; Task A
+            </span>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">
+              40–60 words
+            </span>
+          </div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+            Informal Email Practice
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+            Friendly, conversational tone to a friend ({WRITING_TESTS.length} original tasks). Appropriate casual greetings, closings, and natural expressions.
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleCategoryChange('formal')}
+          className={`text-left p-5 rounded-2xl border-2 transition-all cursor-pointer ${
+            category === 'formal'
+              ? 'border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/30 shadow-md'
+              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
+              <Mail className="w-4 h-4" /> Category B &bull; Task B
+            </span>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-200">
+              120–150 words
+            </span>
+          </div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+            Formal Email Practice
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+            Professional, polite tone to a manager/authority ({WRITING_TESTS.length} original tasks). Clear paragraphing, formal salutations, and complete responses.
+          </p>
         </button>
       </div>
 
-      {/* SCENARIO CARD */}
-      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs">
+      {/* TOPIC BROWSER FOR REVISION (All 35 Original Tasks in Active Category) */}
+      {showTopicBrowser && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              All {WRITING_TESTS.length} Original {category === 'informal' ? 'Informal (Task A)' : 'Formal (Task B)'} Email Topics
+            </h3>
+            <span className="text-xs text-slate-500">Select any topic for revision</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
+            {WRITING_TESTS.map((mod, idx) => {
+              const modNum = idx + 1;
+              const isSelected = modNum === testNumber;
+              return (
+                <button
+                  key={mod.part4.id || modNum}
+                  type="button"
+                  onClick={() => handleSelectSpecificTopic(modNum)}
+                  className={`text-left px-3 py-2 rounded-lg border text-xs transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 font-bold'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  <span className="font-mono font-bold mr-1.5">#{modNum}</span>
+                  <span>{mod.part4.clubName}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ORIGINAL QUESTION & CONTEXT NOTICE CARD */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center font-bold text-xs shrink-0">
               <FileText className="w-4 h-4" />
             </span>
             <div>
-              <h3 className="text-base font-bold text-slate-900">{currentScenario.title}</h3>
-              <p className="text-xs text-slate-500">
-                <span className="font-semibold text-slate-700">Role:</span> {currentScenario.role} | <span className="font-semibold text-slate-700">Recipient:</span> {currentScenario.recipient}
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">{taskTitle}</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Recipient:</span> {recipientLabel}
+                {' | '}
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Word Limit:</span> {targetMinWords}–{targetMaxWords} words
               </p>
             </div>
           </div>
-          
-          <div className="flex items-center gap-2">
+
+          {activeTask.sampleAnswer && (
             <button
-              onClick={handleUseSampleDraft}
-              className="text-xs text-slate-500 hover:text-blue-600 font-medium underline"
+              type="button"
+              onClick={handleCopyModelAnswer}
+              className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition cursor-pointer"
             >
-              Insert Demo Error Draft
+              {copiedSample ? <Check className="w-3.5 h-3.5 text-blue-600" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedSample ? 'Copied Model!' : 'Copy Model Answer'}</span>
             </button>
-            {currentScenario.sampleModelAnswer && (
-              <button
-                onClick={handleCopyModelAnswer}
-                className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition"
-              >
-                {copiedSample ? <Check className="w-3.5 h-3.5 text-blue-600" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedSample ? 'Copied Model!' : 'Model Answer'}</span>
-              </button>
-            )}
-          </div>
+          )}
         </div>
 
-        <p className="text-xs sm:text-sm text-slate-700 leading-relaxed bg-slate-50 p-4 rounded-xl border border-slate-200/80">
-          {currentScenario.scenario}
-        </p>
-
-        {currentScenario.keyPoints && (
-          <div className="text-xs text-slate-600 pt-1">
-            <strong className="text-slate-800">Checklist Requirements:</strong>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-1.5">
-              {currentScenario.keyPoints.map((kp, idx) => (
-                <div key={idx} className="flex items-center gap-1.5 text-slate-600">
-                  <div className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
-                  <span>{kp}</span>
-                </div>
-              ))}
-            </div>
+        {/* Original Club Notice */}
+        <div className="bg-slate-50 dark:bg-slate-950/60 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Original Notice / Situation ({currentModule.part4.clubName})
           </div>
-        )}
+          <p className="text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line">
+            {currentModule.part4.contextNotice}
+          </p>
+        </div>
+
+        {/* Original Task Prompt */}
+        <div className="p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 mb-1">
+            Your Task ({category === 'informal' ? 'Informal Email — 40–60 words' : 'Formal Email — 120–150 words'})
+          </div>
+          <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white leading-relaxed">
+            {activeTask.prompt}
+          </p>
+        </div>
+
+        {/* Official Marking Criteria */}
+        <div className="text-xs text-slate-600 dark:text-slate-400">
+          <strong className="text-slate-800 dark:text-slate-200 flex items-center gap-1.5 mb-1.5">
+            <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+            ICAP ECS Marking Criteria ({category === 'informal' ? 'Task A' : 'Task B'}):
+          </strong>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {markingGuide.criteria.map((c, idx) => (
+              <div key={idx} className="flex items-start gap-1.5">
+                <div className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0 mt-1.5" />
+                <span>{c}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {/* WRITING WORKSPACE (Requirement 2) */}
-      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm space-y-4">
+      {/* WRITING WORKSPACE */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <label className="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-2">
+          <label className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
             <PenTool className="w-4 h-4 text-blue-600" />
-            <span>Student Writing Workspace:</span>
+            <span>Your {category === 'informal' ? 'Informal' : 'Formal'} Email Response</span>
           </label>
 
-          {/* Real-time Word Counter and Warning Badges */}
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="text-xs px-3 py-1 rounded-lg bg-slate-100 font-mono text-slate-700 font-semibold">
-              {charCount} chars • {wordCount} words
+            <div className="text-xs px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-mono text-slate-700 dark:text-slate-200 font-semibold">
+              {charCount} chars &bull; {wordCount} / {targetMinWords}–{targetMaxWords} words
             </div>
 
             {isWordCountValid && (
-              <span className="flex items-center gap-1 text-xs font-bold text-blue-700 bg-blue-100 px-3 py-1 rounded-lg">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Word Count Ideal ({targetMinWords}–{targetMaxWords})
+              <span className="flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60 px-3 py-1 rounded-lg">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Target Word Count Met
               </span>
             )}
 
             {isTooShort && (
-              <span className="flex items-center gap-1 text-xs font-bold text-amber-800 bg-amber-100 px-3 py-1 rounded-lg animate-pulse">
-                <AlertCircle className="w-3.5 h-3.5 text-amber-600" /> Too Short ({targetMinWords - wordCount} words remaining)
+              <span className="flex items-center gap-1 text-xs font-bold text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/60 px-3 py-1 rounded-lg">
+                <AlertCircle className="w-3.5 h-3.5" /> Too Short ({targetMinWords - wordCount} words below minimum)
               </span>
             )}
 
             {isTooLong && (
-              <span className="flex items-center gap-1 text-xs font-bold text-rose-800 bg-rose-100 px-3 py-1 rounded-lg">
-                <ShieldAlert className="w-3.5 h-3.5 text-rose-600" /> Over Limit ({wordCount - targetMaxWords} words excess)
+              <span className="flex items-center gap-1 text-xs font-bold text-rose-800 dark:text-rose-300 bg-rose-100 dark:bg-rose-950/60 px-3 py-1 rounded-lg">
+                <ShieldAlert className="w-3.5 h-3.5" /> Exceeds Limit ({wordCount - targetMaxWords} words over)
               </span>
             )}
           </div>
@@ -361,177 +430,170 @@ Return pure JSON matching this exact structure:
         <textarea
           value={studentText}
           onChange={(e) => setStudentText(e.target.value)}
-          placeholder={`Write your email draft here...\n\nTarget word count: ${targetMinWords}–${targetMaxWords} words.`}
+          placeholder={`Write your ${category} email to ${recipientLabel} here...\n\nRequired word limit: ${targetMinWords}–${targetMaxWords} words.`}
           rows={9}
-          className="w-full p-4 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm font-sans leading-relaxed text-slate-800 transition"
+          className="w-full p-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm font-sans leading-relaxed text-slate-800 dark:text-slate-100 transition"
         />
 
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-          <p className="text-xs text-slate-500">
-            Tip: Follow the designated tone (formal or informal), address the recipient appropriately, and adhere strictly to the target word limit.
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Target: <strong>{targetMinWords}–{targetMaxWords} words</strong> &bull; Register:{' '}
+            <strong>{category === 'informal' ? 'Friendly & Conversational' : 'Formal & Polite'}</strong>
           </p>
 
           <button
+            type="button"
             onClick={handleAnalyzeWriting}
             disabled={isAnalyzing || !studentText.trim()}
-            className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 hover:bg-slate-800 text-white shadow-md transition-all duration-75 cursor-pointer touch-manipulation active:scale-[0.98] disabled:opacity-40"
+            className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white shadow-md transition-all cursor-pointer disabled:opacity-40"
           >
             {isAnalyzing ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
-                <span>Analyzing Sentences & Tone...</span>
+                <span>Evaluating Response...</span>
               </>
             ) : (
               <>
                 <Gauge className="w-4 h-4 text-blue-400" />
-                <span>Analyze Writing (AI Diagnostic)</span>
+                <span>Submit &amp; Run Diagnostic</span>
               </>
             )}
           </button>
         </div>
       </div>
 
-      {/* DIAGNOSTIC FEEDBACK DASHBOARD (Requirement 3) */}
-      {evaluation && (
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-xl space-y-6 animate-in fade-in duration-300">
-          
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 border-b border-slate-200 pb-6">
+      {/* ERROR WITH RETRY */}
+      {analysisError && (
+        <div className="p-4 rounded-2xl border border-rose-300 bg-rose-50 dark:bg-rose-950/30 dark:border-rose-800 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs sm:text-sm font-semibold text-rose-800 dark:text-rose-200">{analysisError}</p>
+          <button
+            type="button"
+            onClick={handleAnalyzeWriting}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Retry Evaluation</span>
+          </button>
+        </div>
+      )}
+
+      {/* DIAGNOSTIC REPORT */}
+      {feedbackResult && (
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 border-b border-slate-200 dark:border-slate-800 pb-6">
             <div>
-              <div className="flex items-center gap-2 mb-1.5">
-                <span className="px-3 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 uppercase tracking-wide">
+              <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                <span className="px-3 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 uppercase tracking-wide">
                   Diagnostic Report
                 </span>
-                <span className="text-xs text-slate-500 font-medium">Evaluation standard: ICAP PRC-01</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  Word Count: {feedbackResult.wordCount ?? wordCount} (Target: {targetMinWords}–{targetMaxWords})
+                </span>
+                {feedbackResult.usedAiFallback && (
+                  <button
+                    type="button"
+                    onClick={handleAnalyzeWriting}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 hover:bg-amber-200 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Retry AI Evaluation
+                  </button>
+                )}
               </div>
-              <h2 className="text-2xl sm:text-3xl font-display font-extrabold text-slate-900">
-                Overall Writing Score: <span className="text-blue-600">{evaluation.score} / 100</span>
+              <h2 className="text-2xl sm:text-3xl font-display font-extrabold text-slate-900 dark:text-white">
+                Overall Writing Score:{' '}
+                <span className={feedbackResult.score >= 70 ? 'text-emerald-600' : feedbackResult.score >= 45 ? 'text-amber-600' : 'text-rose-600'}>
+                  {feedbackResult.score} / 100
+                </span>
               </h2>
             </div>
 
-            {/* Badges & Scores */}
             <div className="flex items-center gap-3 flex-wrap">
-              {/* Band Rating */}
-              <div className="px-4 py-3 rounded-2xl bg-slate-900 text-white text-center min-w-[130px]">
-                <div className="text-[10px] uppercase font-bold text-slate-400">Band Rating</div>
-                <div className="text-sm font-bold text-blue-400">{evaluation.bandRating}</div>
+              <div className="px-4 py-3 rounded-2xl bg-slate-900 text-white text-center min-w-[140px]">
+                <div className="text-[10px] uppercase font-bold text-slate-400">Performance Band</div>
+                <div className="text-sm font-bold text-blue-400">{feedbackResult.bandRating}</div>
               </div>
 
-              {/* Tone & Register Detector */}
-              <div className="px-4 py-3 rounded-2xl bg-slate-100 text-slate-800 text-center min-w-[130px] border border-slate-200">
-                <div className="text-[10px] uppercase font-bold text-slate-500">Tone & Register</div>
-                <div className={`text-sm font-bold ${
-                  evaluation.toneRegister === 'Formal' ? 'text-blue-600' : 'text-amber-600'
-                }`}>
-                  {evaluation.toneRegister}
+              <div className="px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-center min-w-[120px] border border-slate-200 dark:border-slate-700">
+                <div className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Tone / Register</div>
+                <div className="text-sm font-bold text-blue-600 dark:text-blue-400">{feedbackResult.toneRegister}</div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-2 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 text-center text-xs">
+                <div>
+                  <div className="text-[9px] font-bold text-slate-500">Task</div>
+                  <div className="font-bold text-slate-900 dark:text-white">{feedbackResult.taskAchievementScore ?? feedbackResult.score}%</div>
                 </div>
-              </div>
-
-              {/* Subscores */}
-              <div className="grid grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-2xl border border-slate-200 text-center text-xs">
                 <div>
                   <div className="text-[9px] font-bold text-slate-500">Grammar</div>
-                  <div className="font-bold text-slate-900">{evaluation.grammarScore}%</div>
+                  <div className="font-bold text-slate-900 dark:text-white">{feedbackResult.grammarScore}%</div>
                 </div>
                 <div>
                   <div className="text-[9px] font-bold text-slate-500">Vocab</div>
-                  <div className="font-bold text-slate-900">{evaluation.vocabularyScore}%</div>
+                  <div className="font-bold text-slate-900 dark:text-white">{feedbackResult.vocabularyScore}%</div>
                 </div>
                 <div>
                   <div className="text-[9px] font-bold text-slate-500">Cohesion</div>
-                  <div className="font-bold text-slate-900">{evaluation.cohesionScore}%</div>
+                  <div className="font-bold text-slate-900 dark:text-white">{feedbackResult.cohesionScore}%</div>
                 </div>
               </div>
             </div>
           </div>
 
+          {/* Validation Issues & Improvement Suggestions */}
+          {((feedbackResult.validationIssues && feedbackResult.validationIssues.length > 0) ||
+            (feedbackResult.improvementSuggestions && feedbackResult.improvementSuggestions.length > 0)) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {feedbackResult.validationIssues && feedbackResult.validationIssues.length > 0 && (
+                <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs space-y-1.5">
+                  <strong className="block text-rose-900 dark:text-rose-200 font-bold">Detected Issues:</strong>
+                  <ul className="list-disc pl-4 space-y-1 text-rose-800 dark:text-rose-300">
+                    {feedbackResult.validationIssues.map((iss, i) => (
+                      <li key={i}>{iss}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {feedbackResult.improvementSuggestions && feedbackResult.improvementSuggestions.length > 0 && (
+                <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs space-y-1.5">
+                  <strong className="block text-amber-900 dark:text-amber-200 font-bold">Improvement Suggestions:</strong>
+                  <ul className="list-disc pl-4 space-y-1 text-amber-900 dark:text-amber-300">
+                    {feedbackResult.improvementSuggestions.map((sug, i) => (
+                      <li key={i}>{sug}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Feedback Summaries */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 leading-relaxed">
-              <strong className="block text-slate-900 font-bold mb-1">Examiner Assessment:</strong>
-              {evaluation.summaryFeedback}
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+              <strong className="block text-slate-900 dark:text-white font-bold mb-1">Examiner Assessment:</strong>
+              {feedbackResult.summaryFeedback}
             </div>
-            {evaluation.urduSummary && (
-              <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-100 text-xs sm:text-sm text-slate-800 leading-relaxed font-urdu">
-                <strong className="block text-blue-900 font-bold mb-1 font-sans not-italic">
-                  اردو میں رہنمائی (Urdu Summary):
+            {feedbackResult.urduSummary && (
+              <div className="p-4 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-800 text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed font-urdu" dir="rtl">
+                <strong className="block text-blue-900 dark:text-blue-200 font-bold mb-1 font-sans not-italic" dir="ltr">
+                  Urdu Guidance:
                 </strong>
-                {evaluation.urduSummary}
+                {feedbackResult.urduSummary}
               </div>
             )}
           </div>
 
-          {/* ENHANCED MISTAKE DETECTION & CORRECTIONS DISPLAY */}
-          {feedbackResult && (
-            <div className="pt-2">
-              <WritingFeedbackDisplay
-                originalText={studentText}
-                feedback={feedbackResult}
-                benchmarkModelAnswer={currentScenario.sampleModelAnswer}
-                taskTitle={currentScenario.title}
-                wordCount={wordCount}
-                requiredWordRange="120–150 words"
-              />
-            </div>
-          )}
-
-          {/* SENTENCE-BY-SENTENCE HEATMAP TABLE */}
-          <div>
-            <h3 className="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
-              <span>Sentence-by-Sentence Heatmap & Corrections</span>
-              <span className="text-xs font-normal text-slate-500">({evaluation.sentences?.length || 0} sentences analyzed)</span>
-            </h3>
-
-            <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-sm">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-slate-900 text-slate-200 font-bold uppercase text-[10px] tracking-wider">
-                  <tr>
-                    <th className="p-3.5 border-r border-slate-800 w-1/4">Column 1: Student Sentence</th>
-                    <th className="p-3.5 border-r border-slate-800 w-1/4">Column 2: Corrected CA Standard</th>
-                    <th className="p-3.5 border-r border-slate-800 w-1/6">Column 3: Error Type</th>
-                    <th className="p-3.5 w-1/3">Column 4: Simple Explanation</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 bg-white">
-                  {evaluation.sentences && evaluation.sentences.map((item, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50 transition">
-                      
-                      {/* Col 1 */}
-                      <td className="p-3.5 text-rose-900 bg-rose-50/30 border-r border-slate-200 font-mono text-[11px] leading-relaxed">
-                        "{item.originalSentence}"
-                      </td>
-
-                      {/* Col 2 */}
-                      <td className="p-3.5 text-blue-950 bg-blue-50/40 border-r border-slate-200 font-semibold leading-relaxed">
-                        "{item.correctedSentence}"
-                      </td>
-
-                      {/* Col 3 */}
-                      <td className="p-3.5 border-r border-slate-200">
-                        <span className="inline-block px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
-                          {item.errorType}
-                        </span>
-                      </td>
-
-                      {/* Col 4 */}
-                      <td className="p-3.5 text-slate-700 leading-relaxed space-y-1">
-                        <div>{item.explanation}</div>
-                        {item.urduExplanation && (
-                          <div className="text-blue-800 font-urdu text-[11px] pt-1 border-t border-slate-100">
-                            {item.urduExplanation}
-                          </div>
-                        )}
-                      </td>
-
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
+          {/* Mistake Highlighting & Model Comparison */}
+          <WritingFeedbackDisplay
+            originalText={studentText}
+            feedback={feedbackResult}
+            benchmarkModelAnswer={activeTask.sampleAnswer}
+            taskTitle={taskTitle}
+            wordCount={wordCount}
+            requiredWordRange={`${targetMinWords}–${targetMaxWords} words`}
+          />
         </div>
       )}
-
     </div>
   );
 };
