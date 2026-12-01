@@ -13,6 +13,7 @@ export interface ExamTopBarProps {
   totalDurationSeconds: number;
   onBack?: () => void;
   isDarkMode?: boolean;
+  zoomControls?: React.ReactNode;
 }
 
 export const ExamTopBar: React.FC<ExamTopBarProps> = ({
@@ -26,7 +27,8 @@ export const ExamTopBar: React.FC<ExamTopBarProps> = ({
   secondsRemaining,
   totalDurationSeconds,
   onBack,
-  isDarkMode = false
+  isDarkMode = false,
+  zoomControls
 }) => {
   // Format seconds to HH:MM:SS
   const formatTime = (totalSec: number) => {
@@ -85,8 +87,14 @@ export const ExamTopBar: React.FC<ExamTopBarProps> = ({
           </div>
         </div>
 
-        {/* Right Section: Bookmark & Timer */}
-        <div className="flex items-center gap-2.5 sm:gap-6 shrink-0">
+        {/* Right Section: Zoom Controls, Bookmark & Timer */}
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-4 shrink-0">
+          {zoomControls && (
+            <div className="hidden sm:flex items-center">
+              {zoomControls}
+            </div>
+          )}
+
           {/* Bookmark Button (Only visible on question screens) */}
           {!isInstructionScreen && (
             <button
@@ -136,6 +144,15 @@ export const ExamTopBar: React.FC<ExamTopBarProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Mobile Zoom Controls Sub-Bar (fixed readable size, test-only) */}
+      {zoomControls && (
+        <div className={`sm:hidden px-4 pb-2 flex items-center justify-end border-t pt-2 ${
+          isDarkMode ? 'border-slate-800/80' : 'border-slate-100'
+        }`}>
+          {zoomControls}
+        </div>
+      )}
     </header>
   );
 };

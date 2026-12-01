@@ -17,7 +17,7 @@ import { VocabularyQuestionItem } from '../../data/vocabularyQuestionBank';
 import { ReadingTestItem } from '../../data/readingQuestionBank';
 import { WRITING_MARKING_GUIDE } from '../../data/writingQuestionBank';
 import { AptisWritingModule } from '../../types';
-import { countWords, useExamZoom, ZoomControlPill } from './examUtils';
+import { countWords } from './examUtils';
 import { AptisCandidateReport } from './AptisCandidateReport';
 
 export type ExamSectionMode = 'core' | 'reading' | 'writing' | 'full';
@@ -90,7 +90,6 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
   onExitToPlatform
 }) => {
   const [showReview, setShowReview] = useState(false);
-  const { fontScale, zoomIn, zoomOut, resetZoom } = useExamZoom(true);
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     return typeof window !== 'undefined' && localStorage.getItem('ECS_A11Y_DARK') === 'true';
   });
@@ -312,12 +311,6 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
               )}
 
               <div className="ml-auto flex flex-wrap items-center gap-2">
-                <ZoomControlPill
-                  fontScale={fontScale}
-                  onZoomOut={zoomOut}
-                  onZoomIn={zoomIn}
-                  onResetZoom={resetZoom}
-                />
                 <button
                   type="button"
                   onClick={toggleDarkMode}
@@ -476,12 +469,6 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
             )}
 
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <ZoomControlPill
-                fontScale={fontScale}
-                onZoomOut={zoomOut}
-                onZoomIn={zoomIn}
-                onResetZoom={resetZoom}
-              />
               <button
                 type="button"
                 onClick={toggleDarkMode}

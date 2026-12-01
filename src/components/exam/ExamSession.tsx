@@ -46,7 +46,7 @@ import {
 import {
   getWritingTest
 } from '../../data/writingQuestionBank';
-import { countWords, useExamZoom, ZoomControlPill } from './examUtils';
+import { countWords } from './examUtils';
 
 const DURATIONS: Record<ExamSectionMode, number> = {
   core: 25 * 60, // 25 minutes (1,500s)
@@ -78,11 +78,10 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
   const studentId = 'guest';
   const [historyVersion, setHistoryVersion] = useState<number>(0);
 
-  // Accessibility Dark Mode & Zoom state synced with ExamShell & ExamResultsView
+  // Accessibility Dark Mode state synced with ExamShell & ExamResultsView
   const [setupDarkMode, setSetupDarkMode] = useState<boolean>(() => {
     return typeof window !== 'undefined' && localStorage.getItem('ECS_A11Y_DARK') === 'true';
   });
-  const { fontScale, zoomIn, zoomOut, resetZoom, refreshZoom } = useExamZoom(true);
 
   const toggleSetupDarkMode = () => {
     const next = !setupDarkMode;
@@ -102,13 +101,12 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
     };
   }, [phase, onExamActiveChange]);
 
-  // Refresh setupDarkMode and zoom when returning from active ExamShell or Results
+  // Refresh setupDarkMode when returning from active ExamShell or Results
   useEffect(() => {
     if (phase === 'setup') {
       setSetupDarkMode(localStorage.getItem('ECS_A11Y_DARK') === 'true');
-      refreshZoom();
     }
-  }, [phase, refreshZoom]);
+  }, [phase]);
 
   // Isolate setup screen theme from global ThemeContext (html.dark)
   useEffect(() => {
@@ -553,12 +551,6 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 ml-auto">
-              <ZoomControlPill
-                fontScale={fontScale}
-                onZoomOut={zoomOut}
-                onZoomIn={zoomIn}
-                onResetZoom={resetZoom}
-              />
               <button
                 type="button"
                 onClick={toggleSetupDarkMode}

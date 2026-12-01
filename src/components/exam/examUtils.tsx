@@ -173,53 +173,26 @@ export const RichWritingEditor: React.FC<RichWritingEditorProps> = ({
   );
 };
 
-export const EXAM_ZOOM_KEY = 'ECS_A11Y_SCALE';
 export const MIN_EXAM_ZOOM = 0.8;
 export const MAX_EXAM_ZOOM = 1.4;
 
-export function readSavedExamZoom(): number {
-  if (typeof window === 'undefined') return 1.0;
-  try {
-    const raw = localStorage.getItem(EXAM_ZOOM_KEY);
-    const parsed = raw ? parseFloat(raw) : 1.0;
-    if (!Number.isFinite(parsed)) return 1.0;
-    return Math.min(MAX_EXAM_ZOOM, Math.max(MIN_EXAM_ZOOM, Number(parsed.toFixed(2))));
-  } catch {
-    return 1.0;
-  }
-}
-
 /**
- * Shared Accessibility Zoom hook that scales root `rem` font-size
- * across Setup, Active Exam, drawers, modals, and Results, and persists to localStorage.
+ * Dedicated local zoom state for the active Exam/Test container only.
+ * Defaults to 1.0 (100%) on every new test and never modifies html/body/global styles.
  */
-export function useExamZoom(applyToRoot = true) {
-  const [fontScale, setFontScale] = useState<number>(readSavedExamZoom);
+export function useExamZoom() {
+  const [fontScale, setFontScale] = useState<number>(1.0);
 
   const updateScale = useCallback((next: number) => {
     const clamped = Math.min(MAX_EXAM_ZOOM, Math.max(MIN_EXAM_ZOOM, Number(next.toFixed(2))));
     setFontScale(clamped);
-    try {
-      localStorage.setItem(EXAM_ZOOM_KEY, String(clamped));
-    } catch {
-      // Ignore storage errors
-    }
   }, []);
 
   const zoomIn = useCallback(() => updateScale(fontScale + 0.1), [fontScale, updateScale]);
   const zoomOut = useCallback(() => updateScale(fontScale - 0.1), [fontScale, updateScale]);
-  const resetZoom = useCallback(() => updateScale(1.0), [updateScale]);
-  const refreshZoom = useCallback(() => setFontScale(readSavedExamZoom()), []);
+  const resetZoom = useCallback(() => setFontScale(1.0), []);
 
-  useEffect(() => {
-    if (!applyToRoot || typeof document === 'undefined') return;
-    document.documentElement.style.fontSize = `${Math.round(fontScale * 100)}%`;
-    return () => {
-      document.documentElement.style.fontSize = '';
-    };
-  }, [fontScale, applyToRoot]);
-
-  return { fontScale, zoomIn, zoomOut, resetZoom, refreshZoom };
+  return { fontScale, zoomIn, zoomOut, resetZoom };
 }
 
 interface ZoomControlPillProps {

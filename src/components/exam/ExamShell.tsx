@@ -5,7 +5,7 @@ import { QuestionListDrawer, QuestionStatusItem } from './QuestionListDrawer';
 import { InformationModal } from './InformationModal';
 import { AccessibilityDrawer } from './AccessibilityDrawer';
 import { SubmitConfirmModal } from './SubmitConfirmModal';
-import { useExamZoom } from './examUtils';
+import { useExamZoom, ZoomControlPill } from './examUtils';
 
 export interface ExamShellProps {
   title?: string;
@@ -69,7 +69,7 @@ export const ExamShell: React.FC<ExamShellProps> = ({
     zoomIn: handleZoomIn,
     zoomOut: handleZoomOut,
     resetZoom: handleResetZoom
-  } = useExamZoom(true);
+  } = useExamZoom();
 
   const handleToggleDarkMode = () => {
     const next = !isDarkMode;
@@ -107,7 +107,7 @@ export const ExamShell: React.FC<ExamShellProps> = ({
   const unattemptedCount = questionsStatus.filter(q => !q.isAttempted).length;
 
   return (
-    <div className={`min-h-screen flex flex-col transition-colors duration-200 ${
+    <div className={`min-h-screen flex flex-col overflow-x-hidden transition-colors duration-200 ${
       isDarkMode 
         ? 'ecs-exam-dark bg-[#090d16] text-slate-100' 
         : 'ecs-exam-light bg-[#f8fafc] text-slate-900'
@@ -125,17 +125,31 @@ export const ExamShell: React.FC<ExamShellProps> = ({
         totalDurationSeconds={totalDurationSeconds}
         onBack={onBack}
         isDarkMode={isDarkMode}
+        zoomControls={
+          <ZoomControlPill
+            fontScale={fontScale}
+            onZoomOut={handleZoomOut}
+            onZoomIn={handleZoomIn}
+            onResetZoom={handleResetZoom}
+          />
+        }
       />
 
-      {/* 2. Main Question Display Canvas */}
+      {/* 2. Main Question Display Canvas (Test-only scoped zoom) */}
       <main className="flex-1 flex flex-col justify-center px-4 sm:px-8 py-6 max-w-5xl w-full mx-auto">
-        {sectionProgressBar && (
-          <div className="w-full mb-5">
-            {sectionProgressBar}
+        <div
+          id="ecs-exam-zoom-canvas"
+          className="w-full max-w-full"
+          style={{ zoom: fontScale }}
+        >
+          {sectionProgressBar && (
+            <div className="w-full mb-5">
+              {sectionProgressBar}
+            </div>
+          )}
+          <div className="w-full">
+            {children}
           </div>
-        )}
-        <div className="w-full">
-          {children}
         </div>
       </main>
 
