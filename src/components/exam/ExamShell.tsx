@@ -5,6 +5,7 @@ import { QuestionListDrawer, QuestionStatusItem } from './QuestionListDrawer';
 import { InformationModal } from './InformationModal';
 import { AccessibilityDrawer } from './AccessibilityDrawer';
 import { SubmitConfirmModal } from './SubmitConfirmModal';
+import { useExamZoom } from './examUtils';
 
 export interface ExamShellProps {
   title?: string;
@@ -63,10 +64,12 @@ export const ExamShell: React.FC<ExamShellProps> = ({
   const [isDarkMode, setIsDarkMode] = useState(() => {
     return localStorage.getItem('ECS_A11Y_DARK') === 'true';
   });
-  const [fontScale, setFontScale] = useState<number>(() => {
-    const saved = localStorage.getItem('ECS_A11Y_SCALE');
-    return saved ? parseFloat(saved) : 1.0;
-  });
+  const {
+    fontScale,
+    zoomIn: handleZoomIn,
+    zoomOut: handleZoomOut,
+    resetZoom: handleResetZoom
+  } = useExamZoom(true);
 
   const handleToggleDarkMode = () => {
     const next = !isDarkMode;
@@ -86,23 +89,6 @@ export const ExamShell: React.FC<ExamShellProps> = ({
       document.documentElement.classList.remove('ecs-exam-light');
     };
   }, [isDarkMode]);
-
-  const handleZoomIn = () => {
-    const next = Math.min(1.4, Number((fontScale + 0.1).toFixed(2)));
-    setFontScale(next);
-    localStorage.setItem('ECS_A11Y_SCALE', String(next));
-  };
-
-  const handleZoomOut = () => {
-    const next = Math.max(0.8, Number((fontScale - 0.1).toFixed(2)));
-    setFontScale(next);
-    localStorage.setItem('ECS_A11Y_SCALE', String(next));
-  };
-
-  const handleResetZoom = () => {
-    setFontScale(1.0);
-    localStorage.setItem('ECS_A11Y_SCALE', '1.0');
-  };
 
   // Keyboard shortcut listener for accessibility and navigation
   useEffect(() => {
@@ -141,11 +127,8 @@ export const ExamShell: React.FC<ExamShellProps> = ({
         isDarkMode={isDarkMode}
       />
 
-      {/* 2. Main Question Display Canvas with Font Scaling */}
-      <main 
-        className="flex-1 flex flex-col justify-center px-4 sm:px-8 py-6 max-w-5xl w-full mx-auto"
-        style={{ fontSize: `${fontScale}rem` }}
-      >
+      {/* 2. Main Question Display Canvas */}
+      <main className="flex-1 flex flex-col justify-center px-4 sm:px-8 py-6 max-w-5xl w-full mx-auto">
         {sectionProgressBar && (
           <div className="w-full mb-5">
             {sectionProgressBar}

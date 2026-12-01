@@ -34,25 +34,19 @@ import {
 } from './studentTestHistory';
 
 import {
-  getGrammarQuestionsByTest,
-  TOTAL_GRAMMAR_QUESTIONS
+  getGrammarQuestionsByTest
 } from '../../data/grammarQuestionBank';
 import {
   getVocabularyQuestionsByTest,
-  TOTAL_VOCABULARY_QUESTIONS,
   VocabularyQuestionItem
 } from '../../data/vocabularyQuestionBank';
 import {
-  getReadingTestByNumber,
-  TOTAL_READING_TESTS,
-  TOTAL_READING_QUESTIONS,
-  TOTAL_READING_PASSAGES
+  getReadingTestByNumber
 } from '../../data/readingQuestionBank';
 import {
-  getWritingTest,
-  getWritingTestsCount
+  getWritingTest
 } from '../../data/writingQuestionBank';
-import { countWords } from './examUtils';
+import { countWords, useExamZoom, ZoomControlPill } from './examUtils';
 
 const DURATIONS: Record<ExamSectionMode, number> = {
   core: 25 * 60, // 25 minutes (1,500s)
@@ -84,10 +78,11 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
   const studentId = 'guest';
   const [historyVersion, setHistoryVersion] = useState<number>(0);
 
-  // Accessibility Dark Mode state synced with ExamShell
+  // Accessibility Dark Mode & Zoom state synced with ExamShell & ExamResultsView
   const [setupDarkMode, setSetupDarkMode] = useState<boolean>(() => {
     return typeof window !== 'undefined' && localStorage.getItem('ECS_A11Y_DARK') === 'true';
   });
+  const { fontScale, zoomIn, zoomOut, resetZoom, refreshZoom } = useExamZoom(true);
 
   const toggleSetupDarkMode = () => {
     const next = !setupDarkMode;
@@ -107,12 +102,13 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
     };
   }, [phase, onExamActiveChange]);
 
-  // Refresh setupDarkMode when returning from active ExamShell
+  // Refresh setupDarkMode and zoom when returning from active ExamShell or Results
   useEffect(() => {
     if (phase === 'setup') {
       setSetupDarkMode(localStorage.getItem('ECS_A11Y_DARK') === 'true');
+      refreshZoom();
     }
-  }, [phase]);
+  }, [phase, refreshZoom]);
 
   // Isolate setup screen theme from global ThemeContext (html.dark)
   useEffect(() => {
@@ -556,7 +552,13 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              <ZoomControlPill
+                fontScale={fontScale}
+                onZoomOut={zoomOut}
+                onZoomIn={zoomIn}
+                onResetZoom={resetZoom}
+              />
               <button
                 type="button"
                 onClick={toggleSetupDarkMode}
@@ -578,7 +580,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
               Random Practice Test System
             </h1>
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 mt-2 max-w-2xl mx-auto">
-              All {TOTAL_GRAMMAR_QUESTIONS} Grammar MCQs, {TOTAL_VOCABULARY_QUESTIONS} Vocabulary items, {TOTAL_READING_QUESTIONS} Reading questions ({TOTAL_READING_PASSAGES} passages), and {getWritingTestsCount()} Writing tests are assigned randomly without repeats until all tests in the section are completed.
+              Practice tests are assigned randomly without repeats so you always receive a fresh exam paper in every session.
             </p>
           </div>
 
@@ -603,17 +605,12 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
                 Full ECS Mock Test
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                All 3 Sections (39 Screens, 150 Marks) &bull; {SECTION_TOTAL_TESTS.full} Tests
+                All 3 Sections (Grammar &amp; Vocab, Reading, Writing)
               </p>
               <div className="mt-3 flex items-center justify-between text-xs font-semibold">
                 <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-400">
                   <Clock className="w-3.5 h-3.5" /> 1h 45m
                 </span>
-                {studentId && (
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {studentHistory.full.length}/{SECTION_TOTAL_TESTS.full} used
-                  </span>
-                )}
               </div>
             </button>
 
@@ -633,17 +630,12 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
                 Grammar &amp; Vocabulary
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                30 Screens (Q1–25 Grammar, Q26–30 Vocab) &bull; {TOTAL_READING_TESTS} Tests
+                30 Screens (Q1–25 Grammar, Q26–30 Vocab)
               </p>
               <div className="mt-3 flex items-center justify-between text-xs font-semibold">
                 <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-400">
                   <Clock className="w-3.5 h-3.5" /> 25 Minutes
                 </span>
-                {studentId && (
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {studentHistory.core.length}/{SECTION_TOTAL_TESTS.core} used
-                  </span>
-                )}
               </div>
             </button>
 
@@ -663,17 +655,12 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
                 Reading Comprehension
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                4 Parts across 5 Screens (29 Items) &bull; {TOTAL_READING_TESTS} Tests
+                4 Parts across 5 Screens (29 Items)
               </p>
               <div className="mt-3 flex items-center justify-between text-xs font-semibold">
                 <span className="flex items-center gap-1.5 text-indigo-700 dark:text-indigo-400">
                   <Clock className="w-3.5 h-3.5" /> 30 Minutes
                 </span>
-                {studentId && (
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {studentHistory.reading.length}/{SECTION_TOTAL_TESTS.reading} used
-                  </span>
-                )}
               </div>
             </button>
 
@@ -693,17 +680,12 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
                 Writing Skills
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                4 Parts across 4 Screens (11 Tasks) &bull; {getWritingTestsCount()} Tests
+                4 Parts across 4 Screens (11 Tasks)
               </p>
               <div className="mt-3 flex items-center justify-between text-xs font-semibold">
                 <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
                   <Clock className="w-3.5 h-3.5" /> 50 Minutes
                 </span>
-                {studentId && (
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {studentHistory.writing.length}/{SECTION_TOTAL_TESTS.writing} used
-                  </span>
-                )}
               </div>
             </button>
           </div>
@@ -714,10 +696,10 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-base font-bold text-amber-700 dark:text-amber-400">
-                    All {totalForMode} {mode.toUpperCase()} Tests Completed!
+                    All {mode === 'full' ? 'FULL ECS MOCK' : mode.toUpperCase()} Tests Completed!
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-                    You have completed every eligible test in this section without repeats. Reset your cycle to practice them again in a new random order.
+                    You have completed every test in this section without repeats. Reset your cycle to practice again in a new random order.
                   </p>
                 </div>
                 <button
@@ -740,7 +722,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
                     <span>{mode === 'full' ? 'FULL ECS MOCK TEST' : mode.toUpperCase()} — Random Assignment</span>
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    Remaining unused tests: <strong className="text-blue-600 dark:text-blue-400">{remainingForMode}</strong> of {totalForMode}. The system will assign an unseen test automatically.
+                    The system will assign an unseen practice test automatically without repeats.
                   </p>
                 </div>
 
@@ -849,6 +831,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
           topic={t1.topic}
           sentences={t1.sentences}
           currentOrder={readingSec2Task1Order}
+          isTouched={readingSec2Task1Touched}
           onUpdateOrder={(ord) => {
             setReadingSec2Task1Order(ord);
             setReadingSec2Task1Touched(true);
@@ -869,6 +852,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
           topic={t2.topic}
           sentences={t2.sentences}
           currentOrder={readingSec2Task2Order}
+          isTouched={readingSec2Task2Touched}
           onUpdateOrder={(ord) => {
             setReadingSec2Task2Order(ord);
             setReadingSec2Task2Touched(true);
