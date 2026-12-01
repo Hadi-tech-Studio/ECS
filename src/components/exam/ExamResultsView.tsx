@@ -18,6 +18,7 @@ import { ReadingTestItem } from '../../data/readingQuestionBank';
 import { WRITING_MARKING_GUIDE } from '../../data/writingQuestionBank';
 import { AptisWritingModule } from '../../types';
 import { countWords } from './examUtils';
+import { AptisCandidateReport } from './AptisCandidateReport';
 
 export type ExamSectionMode = 'core' | 'reading' | 'writing' | 'full';
 
@@ -254,13 +255,79 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
       }`}
     >
       <div className="max-w-4xl mx-auto space-y-6">
-        {/* Top Result Summary Card */}
+        {mode === 'full' ? (
+          <>
+            <AptisCandidateReport
+              testNumber={testNumber}
+              timeSpentFormatted={formatDuration(timeSpentSeconds)}
+              readingScore={readingScaled}
+              readingRaw={readingRaw}
+              readingRawMax={readingRawMax}
+              writingScore={writingScore50}
+              coreScore={coreRaw}
+              grammarCorrect={grammarCorrect}
+              grammarTotal={grammarQuestions.length}
+              vocabCorrect={vocabCorrect}
+              vocabTotal={vocabQuestions.length}
+            />
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm p-5 flex flex-wrap items-center gap-3 print:hidden">
+              <button
+                type="button"
+                onClick={() => setShowReview((prev) => !prev)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#1e3a8a] hover:bg-blue-900 text-white text-sm font-semibold transition-colors"
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>{showReview ? 'Hide Answer Review & Explanations' : 'View Answer Review & Explanations'}</span>
+                {showReview ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={onRetake}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Retake Test</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onChangeTest}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold transition-colors"
+              >
+                <FileText className="w-4 h-4" />
+                <span>Back to Exam Setup</span>
+              </button>
+
+              {onExitToPlatform && (
+                <button
+                  type="button"
+                  onClick={onExitToPlatform}
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Back</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={toggleDarkMode}
+                className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+              >
+                {isDarkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
+                <span>{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>
+              </button>
+            </div>
+          </>
+        ) : (
+        /* Top Result Summary Card for Individual Sections */
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm p-6 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800">
             <div>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 mb-2">
                 <Award className="w-3.5 h-3.5" />
-                {mode === 'full' ? 'FULL ECS MOCK TEST' : mode.toUpperCase()} &bull; Practice Test {testNumber} Complete
+                {mode.toUpperCase()} &bull; Practice Test {testNumber} Complete
               </span>
               <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
                 Examination Results &amp; Evaluation
@@ -358,62 +425,6 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
             </div>
           )}
 
-          {mode === 'full' && (
-            <div className="space-y-4 pt-6">
-              <div className="p-5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
-                    Combined Full Mock Score
-                  </div>
-                  <div className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                    Grammar &amp; Vocab (50) + Reading Scaled (50) + Writing (50)
-                  </div>
-                </div>
-                <div className="text-3xl font-extrabold text-blue-900 dark:text-blue-100">
-                  {fullTotal} <span className="text-base font-normal opacity-75">/ {fullMax} ({primaryPercentage}%)</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                  <div className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-                    1. Grammar &amp; Vocab
-                  </div>
-                  <div className="text-2xl font-bold mt-1 text-slate-900 dark:text-white">
-                    {coreRaw} <span className="text-sm font-normal text-slate-400">/ {coreMax}</span>
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Grammar {grammarCorrect}/{grammarQuestions.length} &bull; Vocab {vocabCorrect}/{vocabQuestions.length}
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                  <div className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-                    2. Reading (Scaled)
-                  </div>
-                  <div className="text-2xl font-bold mt-1 text-slate-900 dark:text-white">
-                    {readingScaled} <span className="text-sm font-normal text-slate-400">/ 50</span>
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Raw {readingRaw}/{readingRawMax} (P1: {rPart1Correct}/5, P2: {rPart2Correct}/10, P3: {rPart3Correct}/7, P4: {rPart4Correct}/7)
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                  <div className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-                    3. Writing
-                  </div>
-                  <div className="text-2xl font-bold mt-1 text-slate-900 dark:text-white">
-                    {writingScore50} <span className="text-sm font-normal text-slate-400">/ 50</span>
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Tasks Attempted: {writingTasksCompleted}/{writingTotalTasks}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Action Buttons */}
           <div className="mt-6 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3">
             <button
@@ -465,6 +476,7 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
             </button>
           </div>
         </div>
+        )}
 
         {/* Detailed Answer Review & Bilingual Explanations */}
         {showReview && (
