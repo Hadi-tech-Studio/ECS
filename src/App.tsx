@@ -185,7 +185,6 @@ export default function App() {
           <div role="tabpanel" aria-label="ECS Guide and Schedule">
             <EcsGuideSection
               onBackToMain={() => setActiveTab('home')}
-              onStartExam={() => setActiveTab('exam')}
             />
           </div>
         )}

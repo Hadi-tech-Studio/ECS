@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
   Award,
   BookOpen,
   Calendar,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
   FileText,
   GraduationCap,
@@ -15,6 +15,7 @@ import {
   ListChecks,
   Lock,
   PenTool,
+  Printer,
   Sparkles,
   Target,
   TrendingUp
@@ -31,8 +32,13 @@ export const ECS_REGISTRATION_URL: string | null = null;
 
 interface EcsGuideSectionProps {
   onBackToMain?: () => void;
-  onStartExam?: () => void;
 }
+
+const assetBase = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const GUIDE_PDF_URL = `${assetBase}assets/ecs-exam-guide.pdf`;
+const SCHEDULE_PDF_URL = `${assetBase}assets/ecs-examination-schedule-2027.pdf`;
 
 interface ScheduleRow {
   session: string;
@@ -74,10 +80,10 @@ const ECS_SCHEDULE_2027: ScheduleRow[] = [
 ];
 
 export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
-  onBackToMain,
-  onStartExam
+  onBackToMain
 }) => {
   const { theme } = useTheme();
+  const [activeSectionTab, setActiveSectionTab] = useState<'guide' | 'schedule' | 'apply'>('guide');
   const [activePartTab, setActivePartTab] = useState<'part1' | 'part2' | 'part3'>('part1');
 
   const isLight = theme === 'light';
@@ -119,12 +125,68 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
     ? 'bg-blue-50 text-blue-700 border-blue-200'
     : 'bg-amber-500/10 text-amber-300 border-amber-400/25';
 
-  const scrollToSection = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const handleDownloadPdf = async (url: string, filename: string) => {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('PDF fetch failed');
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     }
   };
+
+  const handlePrintPdf = (url: string) => {
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (isMobile) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const existing = document.getElementById('ecs-pdf-print-frame');
+    if (existing) existing.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'ecs-pdf-print-frame';
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.src = url;
+    iframe.onload = () => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+    };
+    document.body.appendChild(iframe);
+  };
+
+  const primaryActionBtn = isSepia
+    ? 'bg-[#2d1f11] hover:bg-[#43301c] text-[#f4e4c1] shadow-sm'
+    : 'bg-[#0f2357] hover:bg-[#17347d] text-white border border-[#24479e] shadow-sm';
+
+  const secondaryActionBtn = isSepia
+    ? 'bg-[#ebd5a7] hover:bg-[#dec596] text-[#2d1f11] border border-[#c7ab75]'
+    : isLight
+    ? 'bg-[#f1f5fc] hover:bg-[#e3ebf8] text-[#0a1636] border border-[#cbdcf2]'
+    : 'bg-[#10204a] hover:bg-[#182e66] text-slate-100 border border-[#28458f]';
 
   const registrationOpen = Boolean(ECS_REGISTRATION_URL && ECS_REGISTRATION_URL.trim().length > 0);
 
@@ -158,57 +220,45 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
             <span />
           )}
 
-          <nav aria-label="ECS Guide Sections" className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => scrollToSection('ecs-guide')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                isLight
-                  ? 'bg-blue-50 text-blue-700 hover:bg-blue-100'
-                  : isSepia
-                  ? 'bg-amber-900/10 text-[#2d1f11] hover:bg-amber-900/20'
-                  : 'bg-[#12224f] text-amber-300 hover:bg-[#192f6b]'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Exam Guide</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('ecs-schedule')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                isLight
-                  ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  : isSepia
-                  ? 'bg-[#ebd5a7] text-[#2d1f11] hover:bg-[#dec596]'
-                  : 'bg-[#12224f] text-slate-200 hover:bg-[#192f6b]'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>2027 Schedule</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('ecs-apply')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                isLight
-                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                  : isSepia
-                  ? 'bg-emerald-900/15 text-emerald-900 hover:bg-emerald-900/25'
-                  : 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-              }`}
-            >
-              <GraduationCap className="w-3.5 h-3.5" />
-              <span>Apply Online</span>
-            </button>
-          </nav>
+          <div role="tablist" aria-label="ECS Guide Sections" className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'guide' as const, label: 'Exam Guide', icon: BookOpen },
+              { id: 'schedule' as const, label: 'Schedule', icon: Calendar },
+              { id: 'apply' as const, label: 'Apply Online', icon: GraduationCap }
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeSectionTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveSectionTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-[#0f2357] text-white border border-[#24479e] shadow-sm'
+                      : isLight
+                      ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      : isSepia
+                      ? 'bg-[#ebd5a7] text-[#2d1f11] hover:bg-[#dec596]'
+                      : 'bg-[#12224f] text-slate-200 hover:bg-[#192f6b]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {/* =====================================================================
           SECTION 1: ECS – Exam Guide & Preparation
       ===================================================================== */}
-      <section id="ecs-guide" className="scroll-mt-32 space-y-8">
+      {activeSectionTab === 'guide' && (
+      <section id="ecs-guide" role="tabpanel" aria-label="Exam Guide" className="space-y-8">
         {/* Hero Banner */}
         <div className={`relative overflow-hidden rounded-3xl p-6 sm:p-10 ${
           isSepia
@@ -230,6 +280,26 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
                 Complete breakdown of the ICAP Course on English Communication Skills (ECS / HOC) examination structure,
                 section timings, Aptis-based passing criteria, and a structured 4-week study plan.
               </p>
+
+              {/* Original Exam Guide PDF Download & Print Actions */}
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPdf(GUIDE_PDF_URL, 'ICAP-ECS-Exam-Guide.pdf')}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${primaryActionBtn}`}
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintPdf(GUIDE_PDF_URL)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${secondaryActionBtn}`}
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Print Guide</span>
+                </button>
+              </div>
             </div>
 
             <div className={`rounded-2xl p-5 min-w-[240px] ${subSurface}`}>
@@ -241,16 +311,6 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
               <p className={`text-xs mt-1 ${mutedText}`}>
                 3 Sections • Grammar &amp; Vocabulary, Reading, Writing
               </p>
-              {onStartExam && (
-                <button
-                  type="button"
-                  onClick={onStartExam}
-                  className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 hover:from-amber-400 hover:to-amber-500 transition-all shadow cursor-pointer"
-                >
-                  <span>Launch Mock Exam</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
             </div>
           </div>
 
@@ -705,12 +765,14 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* =====================================================================
           SECTION 2: ECS Examination Schedule (2027)
       ===================================================================== */}
-      <section id="ecs-schedule" className={`scroll-mt-32 rounded-3xl p-6 sm:p-8 space-y-6 ${cardSurface}`}>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      {activeSectionTab === 'schedule' && (
+      <section id="ecs-schedule" role="tabpanel" aria-label="Schedule" className={`rounded-3xl p-6 sm:p-8 space-y-6 ${cardSurface}`}>
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold border mb-2 ${accentBadge}`}>
               <Calendar className="w-3.5 h-3.5" />
@@ -722,6 +784,26 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
             <p className={`text-xs sm:text-sm mt-1 ${mutedText}`}>
               Upcoming 2027 assessment sessions, examination windows, form opening dates, and submission deadlines.
             </p>
+          </div>
+
+          {/* Original Schedule PDF Download & Print Actions */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleDownloadPdf(SCHEDULE_PDF_URL, 'ICAP-ECS-Examination-Schedule-2027.pdf')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${primaryActionBtn}`}
+            >
+              <Download className="w-4 h-4" />
+              <span>Download Schedule PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePrintPdf(SCHEDULE_PDF_URL)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${secondaryActionBtn}`}
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print Schedule</span>
+            </button>
           </div>
         </div>
 
@@ -784,11 +866,13 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
           <p className="font-semibold">Source: ICAP HOC &amp; Integrated Modules Schedule for 2027</p>
         </div>
       </section>
+      )}
 
       {/* =====================================================================
           SECTION 3: Apply for ECS Examination
       ===================================================================== */}
-      <section id="ecs-apply" className={`scroll-mt-32 rounded-3xl p-6 sm:p-10 ${
+      {activeSectionTab === 'apply' && (
+      <section id="ecs-apply" role="tabpanel" aria-label="Apply Online" className={`rounded-3xl p-6 sm:p-10 ${
         isSepia
           ? 'bg-[#f4e4c1] border border-[#dec596] shadow-lg'
           : isLight
@@ -861,6 +945,7 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 };
