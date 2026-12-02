@@ -123,6 +123,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
 
   // Active exam state
   const [currentIndex, setCurrentIndex] = useState<number>(0);
+  const [fullStage, setFullStage] = useState<'core' | 'reading' | 'writing'>('core');
   const [secondsRemaining, setSecondsRemaining] = useState<number>(DURATIONS[initialMode]);
   const [bookmarks, setBookmarks] = useState<Record<number, boolean>>({});
   const [visited, setVisited] = useState<Record<number, boolean>>({ 0: true });
@@ -195,7 +196,18 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
     [mode, testNumber]
   );
 
-  const totalScreens = mode === 'full' ? 39 : mode === 'core' ? 30 : mode === 'reading' ? 5 : 4;
+  const totalScreens =
+    mode === 'full'
+      ? fullStage === 'core'
+        ? 30
+        : fullStage === 'reading'
+        ? 5
+        : 4
+      : mode === 'core'
+      ? 30
+      : mode === 'reading'
+      ? 5
+      : 4;
   const totalDurationSeconds = DURATIONS[mode];
 
   const clearSavedSession = useCallback(
@@ -216,6 +228,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       clearSavedSession(studentId, selectedMode);
       setMode(selectedMode);
       setTestNumber(selectedTestNum);
+      setFullStage('core');
       setCurrentIndex(0);
       setSecondsRemaining(DURATIONS[selectedMode]);
       setBookmarks({});
@@ -272,6 +285,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       if (typeof saved.testNumber !== 'number') return;
 
       setTestNumber(saved.testNumber);
+      setFullStage(saved.fullStage === 'reading' || saved.fullStage === 'writing' ? saved.fullStage : 'core');
       setCurrentIndex(typeof saved.currentIndex === 'number' ? saved.currentIndex : 0);
       setSecondsRemaining(
         typeof saved.secondsRemaining === 'number' && saved.secondsRemaining > 0
@@ -301,9 +315,25 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
   };
 
   const handleSubmitExam = useCallback(() => {
+    if (mode === 'full') {
+      if (fullStage === 'core') {
+        setFullStage('reading');
+        setCurrentIndex(0);
+        setBookmarks({});
+        setVisited({ 0: true });
+        return;
+      }
+      if (fullStage === 'reading') {
+        setFullStage('writing');
+        setCurrentIndex(0);
+        setBookmarks({});
+        setVisited({ 0: true });
+        return;
+      }
+    }
     clearSavedSession(studentId, mode);
     setPhase('results');
-  }, [clearSavedSession, studentId, mode]);
+  }, [clearSavedSession, studentId, mode, fullStage]);
 
   // Countdown timer
   useEffect(() => {
@@ -328,6 +358,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
     try {
       const payload = {
         testNumber,
+        fullStage,
         currentIndex,
         secondsRemaining,
         bookmarks,
@@ -356,6 +387,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
     studentId,
     mode,
     testNumber,
+    fullStage,
     currentIndex,
     secondsRemaining,
     bookmarks,
@@ -428,15 +460,16 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       if (mode === 'reading') return checkReading(idx);
       if (mode === 'writing') return checkWriting(idx);
       if (mode === 'full') {
-        if (idx < 30) return checkCore(idx);
-        if (idx < 35) return checkReading(idx - 30);
-        return checkWriting(idx - 35);
+        if (fullStage === 'core') return checkCore(idx);
+        if (fullStage === 'reading') return checkReading(idx);
+        return checkWriting(idx);
       }
 
       return false;
     },
     [
       mode,
+      fullStage,
       grammarQuestions,
       grammarAnswers,
       vocabTasks,
@@ -461,10 +494,13 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       Array.from({ length: totalScreens }, (_, i) => {
         let label = (i + 1).toString().padStart(2, '0');
         if (mode === 'full') {
-          if (i < 25) label = `G${(i + 1).toString().padStart(2, '0')}`;
-          else if (i < 30) label = `V${(i + 1).toString().padStart(2, '0')}`;
-          else if (i < 35) label = `R${(i - 29).toString().padStart(2, '0')}`;
-          else label = `W${(i - 34).toString().padStart(2, '0')}`;
+          if (fullStage === 'core') {
+            label = i < 25 ? `G${(i + 1).toString().padStart(2, '0')}` : `V${(i + 1).toString().padStart(2, '0')}`;
+          } else if (fullStage === 'reading') {
+            label = `R${(i + 1).toString().padStart(2, '0')}`;
+          } else {
+            label = `W${(i + 1).toString().padStart(2, '0')}`;
+          }
         }
         return {
           index: i,
@@ -474,7 +510,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
           isBookmarked: !!bookmarks[i]
         };
       }),
-    [totalScreens, mode, visited, isScreenAttempted, bookmarks]
+    [totalScreens, mode, fullStage, visited, isScreenAttempted, bookmarks]
   );
 
   const handleNavigate = (newIdx: number) => {
@@ -755,9 +791,9 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       ? 'READING'
       : mode === 'writing'
       ? 'WRITING'
-      : currentIndex < 30
+      : fullStage === 'core'
       ? 'SECTION 1: GRAMMAR AND VOCABULARY'
-      : currentIndex < 35
+      : fullStage === 'reading'
       ? 'SECTION 2: READING'
       : 'SECTION 3: WRITING';
 
@@ -929,76 +965,12 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
     if (mode === 'reading') return renderReadingScreen(currentIndex);
     if (mode === 'writing') return renderWritingScreen(currentIndex);
     if (mode === 'full') {
-      if (currentIndex < 30) return renderCoreScreen(currentIndex);
-      if (currentIndex < 35) return renderReadingScreen(currentIndex - 30);
-      return renderWritingScreen(currentIndex - 35);
+      if (fullStage === 'core') return renderCoreScreen(currentIndex);
+      if (fullStage === 'reading') return renderReadingScreen(currentIndex);
+      return renderWritingScreen(currentIndex);
     }
     return null;
   };
-
-  const sectionProgressBar =
-    mode === 'full' ? (
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        {[
-          {
-            id: 'core',
-            label: '1. Grammar & Vocab',
-            startIdx: 0,
-            endIdx: 29,
-            attempted: questionsStatus.slice(0, 30).filter((q) => q.isAttempted).length,
-            total: 30
-          },
-          {
-            id: 'reading',
-            label: '2. Reading',
-            startIdx: 30,
-            endIdx: 34,
-            attempted: questionsStatus.slice(30, 35).filter((q) => q.isAttempted).length,
-            total: 5
-          },
-          {
-            id: 'writing',
-            label: '3. Writing',
-            startIdx: 35,
-            endIdx: 38,
-            attempted: questionsStatus.slice(35, 39).filter((q) => q.isAttempted).length,
-            total: 4
-          }
-        ].map((sec) => {
-          const isActiveSec = currentIndex >= sec.startIdx && currentIndex <= sec.endIdx;
-          const pct = Math.round((sec.attempted / sec.total) * 100);
-          return (
-            <button
-              key={sec.id}
-              type="button"
-              onClick={() => handleNavigate(sec.startIdx)}
-              className={`text-left px-3.5 py-2.5 rounded-xl border transition-all ${
-                isActiveSec
-                  ? 'border-blue-600 bg-blue-50/90 dark:bg-blue-950/40 shadow-sm'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                <span className={isActiveSec ? 'text-blue-700 dark:text-blue-300' : 'text-slate-700 dark:text-slate-200'}>
-                  {sec.label}
-                </span>
-                <span className="font-mono text-slate-500 dark:text-slate-400">
-                  {sec.attempted}/{sec.total}
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    isActiveSec ? 'bg-blue-600 dark:bg-blue-400' : 'bg-emerald-500'
-                  }`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    ) : undefined;
 
   return (
     <ExamShell
@@ -1018,9 +990,14 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       onSubmit={handleSubmitExam}
       canGoPrevious={currentIndex > 0}
       isLastQuestion={currentIndex === totalScreens - 1}
-      nextButtonText={currentIndex === totalScreens - 1 ? 'Submit' : 'Next'}
+      nextButtonText={
+        currentIndex === totalScreens - 1
+          ? mode === 'full' && fullStage !== 'writing'
+            ? 'Submit Section'
+            : 'Submit'
+          : 'Next'
+      }
       onBack={() => setPhase('setup')}
-      sectionProgressBar={sectionProgressBar}
     >
       {renderScreenContent()}
     </ExamShell>
