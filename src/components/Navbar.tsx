@@ -5,7 +5,7 @@ import {
   PenTool, 
   BookOpen, 
   Headphones,
-  Rotate3d,
+  CalendarCheck,
   BarChart3, 
   GraduationCap, 
   Sun,
@@ -20,7 +20,7 @@ import {
 import { useTheme, SiteTheme } from '../context/ThemeContext';
 import { Logo } from './Logo';
 
-export type ActiveTab = 'home' | 'exam' | 'writing' | 'books' | 'audio' | 'flashcards' | 'stats';
+export type ActiveTab = 'home' | 'exam' | 'writing' | 'books' | 'audio' | 'ecs-guide' | 'stats';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -83,11 +83,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       description: 'Listening Lab'
     },
     {
-      id: 'flashcards' as ActiveTab,
-      label: 'Flashcards',
-      shortLabel: 'Cards',
-      icon: Rotate3d,
-      description: '3D Vocab Cards'
+      id: 'ecs-guide' as ActiveTab,
+      label: 'ECS Guide',
+      shortLabel: 'ECS Guide',
+      icon: CalendarCheck,
+      description: 'Pattern & Schedule'
     },
     {
       id: 'stats' as ActiveTab,

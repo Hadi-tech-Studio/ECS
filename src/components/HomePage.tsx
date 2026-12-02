@@ -4,7 +4,7 @@ import {
   PenTool, 
   BookOpen, 
   Headphones, 
-  Rotate3d, 
+  CalendarCheck, 
   BarChart3, 
   ArrowRight, 
   Sparkles, 
@@ -20,7 +20,7 @@ import {
 import { useTheme } from '../context/ThemeContext';
 
 export interface HomePageProps {
-  onSelectSection: (section: 'exam' | 'writing' | 'books' | 'audio' | 'flashcards' | 'stats') => void;
+  onSelectSection: (section: 'exam' | 'writing' | 'books' | 'audio' | 'ecs-guide' | 'stats') => void;
   onOpenApiKeyModal?: () => void;
 }
 
@@ -85,13 +85,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onSelectSection, onOpenApiKe
       tag: 'Listening Lab'
     },
     {
-      id: 'flashcards' as const,
-      title: 'Flashcards',
-      badge: '3D Flip Cards',
-      description: 'High-frequency accounting, auditing, and corporate law collocations with pronunciation and Urdu definitions.',
-      icon: Rotate3d,
-      color: 'from-violet-600 to-fuchsia-600',
-      tag: 'Active Recall'
+      id: 'ecs-guide' as const,
+      title: 'ECS Guide & Schedule',
+      badge: '2027 Schedule & Pattern',
+      description: 'Official ICAP ECS exam pattern, passing criteria, 4-week study plan, 2027 assessment dates, and registration.',
+      icon: CalendarCheck,
+      color: 'from-amber-500 to-amber-600',
+      tag: 'Official Guide'
     },
     {
       id: 'stats' as const,
@@ -203,8 +203,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onSelectSection, onOpenApiKe
             <div className={`p-3 rounded-xl border ${
               theme === 'light' ? 'bg-white border-[#d8e4f2]' : 'bg-[#09122c]/80 border-[#1a2c5a]'
             }`}>
-              <span className={`text-[11px] block font-medium ${theme === 'light' ? 'text-[#486581]' : 'text-slate-400'}`}>Vocabulary</span>
-              <span className={`text-xs sm:text-sm font-bold ${theme === 'light' ? 'text-[#0a1636]' : 'text-white'}`}>3D Flashcards</span>
+              <span className={`text-[11px] block font-medium ${theme === 'light' ? 'text-[#486581]' : 'text-slate-400'}`}>ECS Guide</span>
+              <span className={`text-xs sm:text-sm font-bold ${theme === 'light' ? 'text-[#0a1636]' : 'text-white'}`}>2027 Schedule</span>
             </div>
           </div>
         </div>

@@ -186,12 +186,12 @@ export const Footer: React.FC<FooterProps> = ({
                 </li>
                 <li>
                   <button
-                    onClick={() => handleNavClick('flashcards')}
+                    onClick={() => handleNavClick('ecs-guide')}
                     className={`text-left transition-colors cursor-pointer ${
-                      activeTab === 'flashcards' ? 'font-bold text-amber-400' : linkColor
+                      activeTab === 'ecs-guide' ? 'font-bold text-amber-400' : linkColor
                     }`}
                   >
-                    Flashcards
+                    ECS Guide &amp; Schedule
                   </button>
                 </li>
               </ul>

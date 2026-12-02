@@ -10,6 +10,7 @@ import { ExamSession } from './components/exam/ExamSession';
 import { WritingLab } from './components/WritingLab';
 import { BooksHub } from './components/BooksHub';
 import { AudioHub } from './components/AudioHub';
+import { EcsGuideSection } from './components/EcsGuideSection';
 import { Dashboard } from './components/Dashboard';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { Footer } from './components/Footer';
@@ -179,15 +180,12 @@ export default function App() {
           </div>
         )}
 
-        {/* FLASHCARDS: 3D Vocabulary & Collocations */}
-        {activeTab === 'flashcards' && (
-          <div role="tabpanel" aria-label="Flashcards">
-            <Dashboard
-              viewMode="flashcards"
-              onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+        {/* ECS GUIDE: Pattern, Passing Criteria, 2027 Schedule & Registration */}
+        {activeTab === 'ecs-guide' && (
+          <div role="tabpanel" aria-label="ECS Guide and Schedule">
+            <EcsGuideSection
               onBackToMain={() => setActiveTab('home')}
               onStartExam={() => setActiveTab('exam')}
-              isActive={activeTab === 'flashcards'}
             />
           </div>
         )}
