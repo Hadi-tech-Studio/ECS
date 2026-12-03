@@ -269,57 +269,17 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
     [clearSavedSession, studentId]
   );
 
-  // Assign a random unused test for the guest user
-  const handleStartRandomTest = () => {
-    const assignment = pickRandomUnusedTest(studentId, mode);
+  // Launch a random unused test directly when clicking a section card
+  const handleLaunchCard = (selectedMode: ExamSectionMode) => {
+    let assignment = pickRandomUnusedTest(studentId, selectedMode);
     if (assignment.exhausted || assignment.testNumber === null) {
-      return;
+      resetSectionCycle(studentId, selectedMode);
+      assignment = pickRandomUnusedTest(studentId, selectedMode);
     }
-    markTestUsed(studentId, mode, assignment.testNumber);
+    const chosenTest = assignment.testNumber ?? 1;
+    markTestUsed(studentId, selectedMode, chosenTest);
     setHistoryVersion((v) => v + 1);
-    startTestNumber(mode, assignment.testNumber);
-  };
-
-  // Resume an in-progress session for the current student & mode
-  const handleResumeTest = () => {
-    if (!studentId) return;
-    try {
-      const raw = localStorage.getItem(getInProgressKey(studentId, mode));
-      if (!raw) return;
-      const saved = JSON.parse(raw);
-      if (typeof saved.testNumber !== 'number') return;
-
-      setTestNumber(saved.testNumber);
-      setFullStage(saved.fullStage === 'reading' || saved.fullStage === 'writing' ? saved.fullStage : 'core');
-      setIntroStep(
-        saved.introStep === 'starter' || saved.introStep === 'instructions' ? saved.introStep : null
-      );
-      setCurrentIndex(typeof saved.currentIndex === 'number' ? saved.currentIndex : 0);
-      setSecondsRemaining(
-        typeof saved.secondsRemaining === 'number' && saved.secondsRemaining > 0
-          ? saved.secondsRemaining
-          : DURATIONS[mode]
-      );
-      setBookmarks(saved.bookmarks || {});
-      setVisited(saved.visited || { 0: true });
-      setGrammarAnswers(saved.grammarAnswers || {});
-      setVocabAnswers(saved.vocabAnswers || {});
-      setReadingSec1Answers(saved.readingSec1Answers || {});
-      setReadingSec2Task1Order(saved.readingSec2Task1Order || [0, 1, 2, 3, 4, 5]);
-      setReadingSec2Task2Order(saved.readingSec2Task2Order || [0, 1, 2, 3, 4, 5]);
-      setReadingSec2Task1Touched(!!saved.readingSec2Task1Touched);
-      setReadingSec2Task2Touched(!!saved.readingSec2Task2Touched);
-      setReadingSec3Answers(saved.readingSec3Answers || {});
-      setReadingSec4Answers(saved.readingSec4Answers || {});
-      setWritingPart1Answers(saved.writingPart1Answers || {});
-      setWritingPart2Answer(saved.writingPart2Answer || '');
-      setWritingPart3Answers(saved.writingPart3Answers || {});
-      setWritingPart4AAnswer(saved.writingPart4AAnswer || '');
-      setWritingPart4BAnswer(saved.writingPart4BAnswer || '');
-      setPhase('active');
-    } catch {
-      // Ignore corrupt storage
-    }
+    startTestNumber(selectedMode, chosenTest);
   };
 
   const handleSubmitExam = useCallback(() => {
@@ -329,7 +289,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
         setCurrentIndex(0);
         setBookmarks({});
         setVisited({ 0: true });
-        setIntroStep('starter');
+        setIntroStep('instructions');
         return;
       }
       if (fullStage === 'reading') {
@@ -337,7 +297,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
         setCurrentIndex(0);
         setBookmarks({});
         setVisited({ 0: true });
-        setIntroStep('starter');
+        setIntroStep('instructions');
         return;
       }
     }
@@ -625,11 +585,11 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
           </div>
 
           {/* Section Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <button
               type="button"
-              onClick={() => setMode('full')}
-              className={`text-left p-5 rounded-2xl border-2 transition-all relative ${
+              onClick={() => handleLaunchCard('full')}
+              className={`text-left p-5 rounded-2xl border-2 transition-all relative cursor-pointer ${
                 mode === 'full'
                   ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30 shadow-md'
                   : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
@@ -656,8 +616,8 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
 
             <button
               type="button"
-              onClick={() => setMode('core')}
-              className={`text-left p-5 rounded-2xl border-2 transition-all ${
+              onClick={() => handleLaunchCard('core')}
+              className={`text-left p-5 rounded-2xl border-2 transition-all cursor-pointer ${
                 mode === 'core'
                   ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30 shadow-md'
                   : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
@@ -681,8 +641,8 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
 
             <button
               type="button"
-              onClick={() => setMode('reading')}
-              className={`text-left p-5 rounded-2xl border-2 transition-all ${
+              onClick={() => handleLaunchCard('reading')}
+              className={`text-left p-5 rounded-2xl border-2 transition-all cursor-pointer ${
                 mode === 'reading'
                   ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30 shadow-md'
                   : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
@@ -706,8 +666,8 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
 
             <button
               type="button"
-              onClick={() => setMode('writing')}
-              className={`text-left p-5 rounded-2xl border-2 transition-all ${
+              onClick={() => handleLaunchCard('writing')}
+              className={`text-left p-5 rounded-2xl border-2 transition-all cursor-pointer ${
                 mode === 'writing'
                   ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30 shadow-md'
                   : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
@@ -728,67 +688,6 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
                 </span>
               </div>
             </button>
-          </div>
-
-          {/* Random Assignment Action Panel (No Manual Selection) */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
-            {isExhausted ? (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-base font-bold text-amber-700 dark:text-amber-400">
-                    All {mode === 'full' ? 'FULL ECS MOCK' : mode.toUpperCase()} Tests Completed!
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-                    You have completed every test in this section without repeats. Reset your cycle to practice again in a new random order.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetSectionCycle(studentId, mode);
-                    setHistoryVersion((v) => v + 1);
-                  }}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm shadow-sm transition-all shrink-0"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Start New Cycle</span>
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Shuffle className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                    <span>{mode === 'full' ? 'FULL ECS MOCK TEST' : mode.toUpperCase()} — Random Assignment</span>
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    The system will assign an unseen practice test automatically without repeats.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  {inProgressTestNumber !== null && (
-                    <button
-                      type="button"
-                      onClick={handleResumeTest}
-                      className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm transition-all active:scale-95"
-                    >
-                      <Play className="w-4 h-4 fill-current" />
-                      <span>Resume In-Progress Test</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={handleStartRandomTest}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#1e3a8a] hover:bg-blue-900 text-white font-bold text-sm shadow-sm transition-all active:scale-95"
-                  >
-                    <Shuffle className="w-4 h-4" />
-                    <span>Start Random Practice Test</span>
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>
