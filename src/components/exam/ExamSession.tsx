@@ -13,6 +13,7 @@ import {
   Sun
 } from 'lucide-react';
 import { ExamShell } from './ExamShell';
+import { ExamIntroPages, IntroSectionKey } from './ExamIntroPages';
 import { QuestionStatusItem } from './QuestionListDrawer';
 import { GrammarQuestionCard } from './GrammarQuestionCard';
 import { VocabDropdownTask } from './VocabDropdownTask';
@@ -124,6 +125,9 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
   // Active exam state
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [fullStage, setFullStage] = useState<'core' | 'reading' | 'writing'>('core');
+  const [introStep, setIntroStep] = useState<'starter' | 'instructions' | null>(
+    autoStart ? 'starter' : null
+  );
   const [secondsRemaining, setSecondsRemaining] = useState<number>(DURATIONS[initialMode]);
   const [bookmarks, setBookmarks] = useState<Record<number, boolean>>({});
   const [visited, setVisited] = useState<Record<number, boolean>>({ 0: true });
@@ -259,6 +263,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       setWritingPart4AAnswer('');
       setWritingPart4BAnswer('');
 
+      setIntroStep('starter');
       setPhase('active');
     },
     [clearSavedSession, studentId]
@@ -286,6 +291,9 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
 
       setTestNumber(saved.testNumber);
       setFullStage(saved.fullStage === 'reading' || saved.fullStage === 'writing' ? saved.fullStage : 'core');
+      setIntroStep(
+        saved.introStep === 'starter' || saved.introStep === 'instructions' ? saved.introStep : null
+      );
       setCurrentIndex(typeof saved.currentIndex === 'number' ? saved.currentIndex : 0);
       setSecondsRemaining(
         typeof saved.secondsRemaining === 'number' && saved.secondsRemaining > 0
@@ -321,6 +329,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
         setCurrentIndex(0);
         setBookmarks({});
         setVisited({ 0: true });
+        setIntroStep('starter');
         return;
       }
       if (fullStage === 'reading') {
@@ -328,6 +337,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
         setCurrentIndex(0);
         setBookmarks({});
         setVisited({ 0: true });
+        setIntroStep('starter');
         return;
       }
     }
@@ -335,9 +345,9 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
     setPhase('results');
   }, [clearSavedSession, studentId, mode, fullStage]);
 
-  // Countdown timer
+  // Countdown timer (runs only after starter & instructions pages)
   useEffect(() => {
-    if (phase !== 'active') return;
+    if (phase !== 'active' || introStep !== null) return;
     const timer = window.setInterval(() => {
       setSecondsRemaining((prev) => {
         if (prev <= 1) {
@@ -350,7 +360,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [phase, clearSavedSession, studentId, mode]);
+  }, [phase, introStep, clearSavedSession, studentId, mode]);
 
   // Persist session answers in localStorage per student & mode
   useEffect(() => {
@@ -359,6 +369,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
       const payload = {
         testNumber,
         fullStage,
+        introStep,
         currentIndex,
         secondsRemaining,
         bookmarks,
@@ -388,6 +399,7 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
     mode,
     testNumber,
     fullStage,
+    introStep,
     currentIndex,
     secondsRemaining,
     bookmarks,
@@ -971,6 +983,25 @@ export const ExamSession: React.FC<ExamSessionProps> = ({
     }
     return null;
   };
+
+  if (introStep !== null) {
+    const activeSection: IntroSectionKey = mode === 'full' ? fullStage : mode;
+    const timeAllowedMinutes = Math.round(DURATIONS[activeSection] / 60);
+    return (
+      <ExamIntroPages
+        step={introStep}
+        section={activeSection}
+        isFullMock={mode === 'full'}
+        testNumber={testNumber}
+        questionCount={totalScreens}
+        timeAllowedMinutes={timeAllowedMinutes}
+        darkMode={setupDarkMode}
+        onToggleDarkMode={toggleSetupDarkMode}
+        onNext={() => setIntroStep((prev) => (prev === 'starter' ? 'instructions' : null))}
+        onExit={() => setPhase('setup')}
+      />
+    );
+  }
 
   return (
     <ExamShell
