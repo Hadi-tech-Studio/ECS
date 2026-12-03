@@ -37,6 +37,7 @@ export type CefrGrade = 'A0' | 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
 export interface WritingFeedbackResult {
   originalText: string;
   mistakes: WritingMistake[];
+  correctedVersion?: string;
   improvedFullAnswer: string;
   benchmarkModelAnswer?: string;
   benchmarkComparisonNotes?: string;
@@ -48,11 +49,16 @@ export interface WritingFeedbackResult {
   vocabularyScore: number;
   cohesionScore: number;
   taskAchievementScore?: number;
+  mechanicsScore?: number;
+  toneFormatScore?: number;
   wordCount?: number;
   wordCountStatus?: 'empty' | 'too_short' | 'valid' | 'too_long';
   requiredWordLimitLabel?: string;
   validationIssues?: string[];
   grammarSyntaxReview?: string;
+  vocabularyReview?: string;
+  spellingPunctuationReview?: string;
+  cohesionOrganizationReview?: string;
   topicRelevanceReview?: string;
   weaknessAreas?: string[];
   improvementSuggestions?: string[];
@@ -62,11 +68,11 @@ export interface WritingFeedbackResult {
 }
 
 export function scoreToCefrGrade(score: number): CefrGrade {
-  if (score < 15) return 'A0';
-  if (score < 35) return 'A1';
-  if (score < 55) return 'A2';
-  if (score < 75) return 'B1';
-  if (score < 90) return 'B2';
+  if (score < 10) return 'A0';
+  if (score < 30) return 'A1';
+  if (score < 52) return 'A2';
+  if (score < 72) return 'B1';
+  if (score < 88) return 'B2';
   return 'C1';
 }
 
@@ -2084,41 +2090,70 @@ export async function analyzeWritingWithMistakes(
     );
   }
 
-  const systemPrompt = `You are a Senior Lead Examiner for ICAP English Communication Skills (ECS) and Aptis General Writing.
-Evaluate the student's OVERALL writing performance strictly according to ICAP ECS marking criteria.
-Do NOT perform sentence-by-sentence error detection or return an itemized mistake list.
+  const systemPrompt = `You are a Senior Lead Examiner for ICAP English Communication Skills (ECS) and Aptis Writing.
+Perform a deep, criterion-based assessment of the student's submitted response against the exact task prompt, target register, and required word limit.
 
-Your assessment must cover:
-1. Overall Examiner Overview: Concise overall performance summary.
-2. Grammar, Syntax & Orthography Review: Overall assessment of grammar, vocabulary, sentence structure, spelling, punctuation, and formal/informal register.
-3. Topic Relevance & Task Fulfilment: Whether the student actually answered the given question, addressed the prompt's purpose, and fulfilled all requirements. Identify any missing or weak requirements. If the response ignores the prompt or is off-topic, award 0-20 marks and CEFR A0/A1.
-4. Weakness Areas Detected: Specific weaknesses (e.g., incomplete points, word-limit issues, weak vocabulary, grammar/coherence problems).
-5. Suggestions for Improvement: Practical, actionable recommendations.
-6. Final Score & Calibrated CEFR Grade:
-   - score (0-100): Strictly calibrated; never inflate marks merely for meeting word counts. Gibberish, irrelevant, or incomplete answers must receive low marks.
-   - cefrGrade: "A0" | "A1" | "A2" | "B1" | "B2" | "C1" matching the score and actual quality.
-7. Corrected & Improved Version ("improvedFullAnswer"):
-   - Rewrite and improve the student's complete response into natural, grammatically accurate English while preserving the student's original meaning, ideas, topic, and required word limit.
-   - For email tasks, include an appropriate Subject, Greeting, Body, and Closing in the required formal or informal tone.
-   - Never return the student's broken original answer verbatim.
-   - Do NOT introduce unrelated information or substitute a generic sample answer.
+1. DEEP ERROR DETECTION (do NOT overlook subtle mistakes; do NOT invent mistakes in grammatically correct sentences):
+   Examine:
+   - Grammar: verb tenses, subject-verb agreement, articles (a/an/the), prepositions, conjunctions, conditionals, clauses, sentence fragments, run-ons, awkward constructions.
+   - Spelling: all spelling errors, including less common mistakes.
+   - Punctuation & capitalization.
+   - Vocabulary: imprecise word choices, repetition, inappropriate expressions, limited range.
+   - Coherence & cohesion: logical flow, linking words, paragraph organization.
+   - Register & tone: formal, informal, or semi-formal conventions (e.g., no contractions in formal emails; appropriate greeting and sign-off).
+   - Task relevance & completeness: whether the student actually answered the given question and addressed every requirement.
+
+2. TRANSPARENT CRITERION-BASED RUBRIC (0-100 for each criterion; NO fixed starting score or default high marks):
+   - taskAchievementScore: 0-100 (If off-topic/ignores the prompt, MUST be <= 20; if missing key requirements or severely short/over-length, penalize proportionally).
+   - grammarScore: 0-100 (If 10+ basic grammar errors, MUST be <= 48; if frequent basic errors in tense/SVA/articles, MUST be <= 55).
+   - vocabularyScore: 0-100 (Range, collocation accuracy, register fit).
+   - cohesionScore: 0-100 (Logical flow, linking devices, paragraphing).
+   - mechanicsScore: 0-100 (Spelling, punctuation, capitalization).
+   - toneFormatScore: 0-100 (Greeting, closing, email format, formal/informal register).
+
+3. GENUINE CEFR GRADING (estimated practice assessment):
+   - C1 (88-100): Virtually error-free, sophisticated syntax & vocabulary, seamless cohesion, full task & register mastery.
+   - B2 (72-87): Clear, well-organized, good grammatical control (only occasional minor slips, NO frequent basic errors), appropriate register, full task coverage within limits.
+   - B1 (52-71): Understandable & on-topic, conveys main ideas, but noticeable errors in grammar/spelling/vocabulary or limited complexity.
+   - A2 (30-51): Basic sentences with frequent basic grammatical/spelling errors, limited vocabulary, weak cohesion, or partial task completion.
+   - A1 (10-29): Fragmented/very simple phrases, severe grammar/spelling breakdowns, minimal communication.
+   - A0 (0-9): Empty, gibberish, or completely off-topic/meaningless.
+   NEVER award B2 or C1 simply for length or isolated advanced words if frequent basic grammatical/spelling errors are present.
+
+4. DETAILED EXAMINER FEEDBACK (explain important recurring weaknesses with short quoted examples from the student's text; do NOT list trivial non-errors):
+   - summaryFeedback: Concise overall performance summary.
+   - grammarSyntaxReview: Dedicated grammar & syntax assessment.
+   - vocabularyReview: Dedicated vocabulary range & accuracy assessment.
+   - spellingPunctuationReview: Dedicated spelling, punctuation & capitalization assessment.
+   - topicRelevanceReview: Dedicated task achievement & relevance assessment.
+   - cohesionOrganizationReview: Dedicated coherence, linking & organization assessment.
+   - weaknessAreas: Array of 2-5 main recurring weaknesses with short quoted examples from the student's response.
+   - improvementSuggestions: Array of 2-5 specific, actionable recommendations.
+
+5. TWO SEPARATE REWRITTEN VERSIONS (never change the original task or invent unrelated content):
+   - correctedVersion (Version A): Preserve the student's original meaning and sentence structure as closely as possible while correcting ALL genuine grammar, spelling, punctuation, article, preposition, and register mistakes.
+   - improvedFullAnswer (Version B): Rewrite the response in natural, accurate, well-organized English while strictly maintaining the required word limit, task instructions, and formal/informal email conventions (Subject, Greeting, Body, Closing where required).
 
 CRITICAL: Return ONLY valid JSON matching this schema:
 {
-  "summaryFeedback": "Brief overall examiner assessment...",
-  "grammarSyntaxReview": "Overall grammar, vocabulary, sentence structure, spelling, and punctuation review...",
-  "topicRelevanceReview": "Assessment of topic relevance and missing/weak requirements...",
-  "weaknessAreas": ["Weakness 1", "Weakness 2"],
-  "improvementSuggestions": ["Suggestion 1", "Suggestion 2"],
-  "improvedFullAnswer": "Complete rewritten and improved version preserving student meaning and word limit...",
-  "benchmarkComparisonNotes": "2-3 sentences comparing with the benchmark model answer...",
-  "score": 78,
-  "cefrGrade": "B2",
-  "bandRating": "Upper-Intermediate (B2)",
-  "toneRegister": "Formal",
-  "grammarScore": 78,
+  "summaryFeedback": "...",
+  "grammarSyntaxReview": "...",
+  "vocabularyReview": "...",
+  "spellingPunctuationReview": "...",
+  "topicRelevanceReview": "...",
+  "cohesionOrganizationReview": "...",
+  "weaknessAreas": ["Weakness with short quote example..."],
+  "improvementSuggestions": ["Specific recommendation..."],
+  "correctedVersion": "Version A preserving student meaning & structure with all errors fixed...",
+  "improvedFullAnswer": "Version B natural, polished rewrite within required word limit and tone...",
+  "taskAchievementScore": 78,
+  "grammarScore": 74,
   "vocabularyScore": 76,
   "cohesionScore": 75,
+  "mechanicsScore": 72,
+  "toneFormatScore": 80,
+  "toneRegister": "Formal",
+  "cefrGrade": "B2",
   "urduSummary": "مختصر اردو خلاصہ"
 }`;
 
@@ -2127,7 +2162,7 @@ Context Notice: "${scenarioContext?.contextNotice || 'N/A'}"
 Task Type: ${taskType}
 Target Register: ${targetRegister}
 Required Word Range: ${scenarioContext?.customRange ? `${scenarioContext.customRange.min}-${scenarioContext.customRange.max} words` : 'Follow ICAP ECS task limits'}
-Suggested Benchmark Model Answer:
+Suggested Benchmark Model Answer (for topic reference only):
 """
 ${scenarioContext?.sampleAnswer || 'N/A'}
 """
@@ -2138,26 +2173,66 @@ ${text}
 
   const aiResponse = await callGeminiStrict<any>(systemPrompt, userPrompt, 'gemini-2.5-flash');
 
+  const correctedVer = typeof aiResponse?.correctedVersion === 'string' ? aiResponse.correctedVersion.trim() : '';
   const improvedAnswer =
     aiResponse?.improvedFullAnswer ||
     aiResponse?.improvedAnswer ||
     aiResponse?.improvedText ||
     aiResponse?.revisedAnswer;
 
-  if (!aiResponse || typeof aiResponse.score !== 'number' || !improvedAnswer || typeof improvedAnswer !== 'string') {
+  const clamp100 = (val: unknown, fallbackVal: number) =>
+    typeof val === 'number' && !Number.isNaN(val) ? Math.max(0, Math.min(100, Math.round(val))) : fallbackVal;
+
+  const taskScore = clamp100(aiResponse?.taskAchievementScore, typeof aiResponse?.score === 'number' ? aiResponse.score : -1);
+  const gramScore = clamp100(aiResponse?.grammarScore, taskScore);
+  const vocabScore = clamp100(aiResponse?.vocabularyScore, taskScore);
+  const cohScore = clamp100(aiResponse?.cohesionScore, taskScore);
+  const mechScore = clamp100(aiResponse?.mechanicsScore, gramScore);
+  const toneScore = clamp100(aiResponse?.toneFormatScore, taskScore);
+
+  if (
+    !aiResponse ||
+    taskScore < 0 ||
+    !improvedAnswer ||
+    typeof improvedAnswer !== 'string'
+  ) {
     throw new Error('AI Examiner returned an incomplete evaluation response. Please retry.');
   }
 
-  const parsedScore = Math.max(0, Math.min(Math.round(aiResponse.score), stage1.maxAllowedScore));
+  // Transparent weighted rubric calculation:
+  // Task Achievement (25%), Grammar (25%), Vocabulary (15%), Coherence (15%), Mechanics (10%), Tone/Format (10%)
+  let computedScore = Math.round(
+    taskScore * 0.25 +
+      gramScore * 0.25 +
+      vocabScore * 0.15 +
+      cohScore * 0.15 +
+      mechScore * 0.1 +
+      toneScore * 0.1
+  );
+
+  // Enforce CEFR & rubric integrity guardrails:
+  // 1. Off-topic / task failure cannot receive high marks
+  if (taskScore < 30) {
+    computedScore = Math.min(computedScore, 22);
+  }
+  // 2. Frequent basic grammar or spelling errors cannot receive B2/C1 (>= 72)
+  if (gramScore < 55 || mechScore < 50) {
+    computedScore = Math.min(computedScore, 64);
+  }
+  if (gramScore < 40 || mechScore < 35) {
+    computedScore = Math.min(computedScore, 48);
+  }
+
+  const parsedScore = Math.max(0, Math.min(computedScore, stage1.maxAllowedScore));
   const calibratedCefr = scoreToCefrGrade(parsedScore);
 
-  let resolvedBand = 'Upper-Intermediate (B2)';
-  if (parsedScore < 15) resolvedBand = 'A0 / Invalid';
-  else if (parsedScore < 35) resolvedBand = 'Beginner (A1)';
-  else if (parsedScore < 55) resolvedBand = 'Elementary (A2)';
-  else if (parsedScore < 75) resolvedBand = 'Intermediate (B1)';
-  else if (parsedScore < 90) resolvedBand = 'Upper-Intermediate (B2)';
-  else resolvedBand = 'Advanced (C1)';
+  let resolvedBand = 'Estimated B2 (Upper-Intermediate)';
+  if (parsedScore < 10) resolvedBand = 'A0 / Invalid';
+  else if (parsedScore < 30) resolvedBand = 'Estimated A1 (Beginner)';
+  else if (parsedScore < 52) resolvedBand = 'Estimated A2 (Elementary)';
+  else if (parsedScore < 72) resolvedBand = 'Estimated B1 (Intermediate)';
+  else if (parsedScore < 88) resolvedBand = 'Estimated B2 (Upper-Intermediate)';
+  else resolvedBand = 'Estimated C1 (Advanced)';
 
   const aiWeaknesses = Array.isArray(aiResponse.weaknessAreas)
     ? aiResponse.weaknessAreas.filter((w: unknown) => typeof w === 'string' && w.trim())
@@ -2171,21 +2246,27 @@ ${text}
   return {
     originalText: text,
     mistakes: [],
+    correctedVersion: correctedVer || improvedAnswer.trim(),
     improvedFullAnswer: improvedAnswer.trim(),
     benchmarkModelAnswer: scenarioContext?.sampleAnswer,
     benchmarkComparisonNotes: aiResponse.benchmarkComparisonNotes || '',
     score: parsedScore,
     cefrGrade: calibratedCefr,
-    bandRating: aiResponse.bandRating || resolvedBand,
+    bandRating: resolvedBand,
     toneRegister: aiResponse.toneRegister || (targetRegister === 'informal' ? 'Informal' : 'Formal'),
-    grammarScore: Math.max(0, Math.min(100, Number(aiResponse.grammarScore ?? parsedScore))),
-    vocabularyScore: Math.max(0, Math.min(100, Number(aiResponse.vocabularyScore ?? parsedScore))),
-    cohesionScore: Math.max(0, Math.min(100, Number(aiResponse.cohesionScore ?? parsedScore))),
-    taskAchievementScore: parsedScore,
+    grammarScore: gramScore,
+    vocabularyScore: vocabScore,
+    cohesionScore: cohScore,
+    taskAchievementScore: taskScore,
+    mechanicsScore: mechScore,
+    toneFormatScore: toneScore,
     wordCount: stage1.wordCount,
     wordCountStatus: stage1.wordCountStatus,
     validationIssues: stage1.issues,
     grammarSyntaxReview: aiResponse.grammarSyntaxReview || '',
+    vocabularyReview: aiResponse.vocabularyReview || '',
+    spellingPunctuationReview: aiResponse.spellingPunctuationReview || '',
+    cohesionOrganizationReview: aiResponse.cohesionOrganizationReview || '',
     topicRelevanceReview: aiResponse.topicRelevanceReview || '',
     weaknessAreas: mergedWeaknesses,
     improvementSuggestions: aiSuggestions,
