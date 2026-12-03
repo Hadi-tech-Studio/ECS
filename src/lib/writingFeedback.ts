@@ -2171,7 +2171,7 @@ Student Submitted Text (${stage1.wordCount} words):
 ${text}
 """`;
 
-  const aiResponse = await callGeminiStrict<any>(systemPrompt, userPrompt, 'gemini-2.5-flash');
+  const aiResponse = await callGeminiStrict<any>(systemPrompt, userPrompt, 'gemini-3.8-flash');
 
   const correctedVer = typeof aiResponse?.correctedVersion === 'string' ? aiResponse.correctedVersion.trim() : '';
   const improvedAnswer =

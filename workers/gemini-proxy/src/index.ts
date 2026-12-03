@@ -4,9 +4,9 @@ export interface Env {
   GEMINI_MODEL?: string;
 }
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
-const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-const REQUEST_TIMEOUT_MS = 25000;
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+const REQUEST_TIMEOUT_MS = 18000;
 
 function getAllowedOrigin(request: Request, env: Env): string {
   const origin = request.headers.get('Origin') || '';
@@ -79,12 +79,16 @@ async function callGeminiWithTimeout(
       payload.systemInstruction = { parts: [{ text: systemInstruction }] };
     }
 
+    const genConfig: Record<string, unknown> = {
+      temperature: 0.2
+    };
     if (responseMimeType) {
-      payload.generationConfig = {
-        responseMimeType,
-        temperature: 0.2
-      };
+      genConfig.responseMimeType = responseMimeType;
     }
+    if (model.includes('2.5')) {
+      genConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+    payload.generationConfig = genConfig;
 
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -189,6 +193,7 @@ export default {
 
       let lastStatus = 502;
       let lastError = 'Gemini request failed.';
+      const attempts: Array<{ model: string; status: number }> = [];
 
       for (const model of models) {
         const result = await callGeminiWithTimeout(
@@ -198,6 +203,7 @@ export default {
           body.systemInstruction,
           body.responseMimeType
         );
+        attempts.push({ model, status: result.status });
         if (result.ok && result.text) {
           return jsonResponse(
             {
@@ -220,7 +226,7 @@ export default {
         }
       }
 
-      return jsonResponse({ success: false, error: lastError }, lastStatus, origin);
+      return jsonResponse({ success: false, error: lastError, attempts }, lastStatus, origin);
     }
 
     return jsonResponse({ error: 'Not Found' }, 404, origin);

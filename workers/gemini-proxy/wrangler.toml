@@ -4,4 +4,4 @@ compatibility_date = "2026-01-01"
 
 [vars]
 ALLOWED_ORIGINS = "https://hadi-tech-studio.github.io,https://ecs.cajourney246.workers.dev,http://localhost:5173,http://127.0.0.1:5173"
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.8-flash"

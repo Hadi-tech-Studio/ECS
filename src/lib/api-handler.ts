@@ -35,7 +35,7 @@ export async function getGeminiApiKey(): Promise<string | null> {
   return 'SERVER_ENV_KEY';
 }
 
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 const GEMINI_TIMEOUT_MS = 25000;
 
 export function getGeminiBaseUrl(): string {
@@ -409,12 +409,22 @@ export async function callGeminiStrict<T = any>(
 
   try {
     const endpoint = buildGeminiUrl('/api/gemini/generate');
-    const response = await fetch(endpoint, {
+    let response = await fetch(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
       signal: controller.signal
     });
+
+    if (response.status === 503 || response.status === 429) {
+      await sleep(1500);
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+    }
 
     if (!response.ok) {
       if ((response.status === 404 || response.status === 405) && customKey && customKey.length > 20) {
@@ -445,7 +455,7 @@ export async function callGeminiStrict<T = any>(
 
       const errJson = await response.json().catch(() => null);
       const errMsg = errJson?.error || response.statusText || `HTTP ${response.status}`;
-      if (response.status === 404 || response.status === 405) {
+      if ((response.status === 404 || response.status === 405) && !errJson?.error) {
         throw new Error(
           `AI Examiner proxy endpoint is not available (HTTP ${response.status}). Deploy the Cloudflare Worker proxy and configure VITE_GEMINI_PROXY_URL.`
         );
