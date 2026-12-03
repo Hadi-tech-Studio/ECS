@@ -35,19 +35,41 @@ export async function getGeminiApiKey(): Promise<string | null> {
   return 'SERVER_ENV_KEY';
 }
 
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_TIMEOUT_MS = 25000;
+
+export function getGeminiBaseUrl(): string {
+  const envUrl = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GEMINI_PROXY_URL;
+  if (envUrl && envUrl.trim()) {
+    return envUrl.trim().replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined') {
+    const stored = localStorage.getItem('GEMINI_PROXY_URL');
+    if (stored && stored.trim()) {
+      return stored.trim().replace(/\/+$/, '');
+    }
+  }
+  return '';
+}
+
+function buildGeminiUrl(path: string): string {
+  const base = getGeminiBaseUrl();
+  return base ? `${base}${path}` : path;
+}
+
 /**
- * Helper to check whether Gemini is available via the server endpoint
+ * Helper to check whether Gemini is available via the configured Worker or server endpoint
  */
 export async function checkServerGeminiStatus(): Promise<{ available: boolean; hasServerKey: boolean }> {
   try {
-    const res = await fetch('/api/gemini/status');
+    const res = await fetch(buildGeminiUrl('/api/gemini/status'));
     if (res.ok) {
       return await res.json();
     }
   } catch (e) {
     console.warn('[api-handler] Could not check server Gemini status:', e);
   }
-  return { available: true, hasServerKey: true };
+  return { available: false, hasServerKey: false };
 }
 
 /**
@@ -214,7 +236,7 @@ export async function callGeminiAPI<T = any>(
   let userPrompt = '';
   let fallbackData: any = '';
   let isJsonMode = true;
-  let requestedModel = 'gemini-3.1-flash-lite';
+  let requestedModel = DEFAULT_GEMINI_MODEL;
 
   if (typeof arg1 === 'object' && arg1 !== null) {
     userPrompt = arg1.prompt || '';
@@ -257,12 +279,16 @@ export async function callGeminiAPI<T = any>(
   let delay = 1500;
 
   while (attempt <= maxRetries) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
     try {
-      const response = await fetch('/api/gemini/generate', {
+      const response = await fetch(buildGeminiUrl('/api/gemini/generate'), {
         method: 'POST',
         headers,
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: controller.signal
       });
+      clearTimeout(timer);
 
       if (response.status === 429 || response.status === 503) {
         attempt++;
@@ -278,7 +304,7 @@ export async function callGeminiAPI<T = any>(
       }
 
       if (!response.ok) {
-        if (response.status === 404 && customKey && customKey.length > 20) {
+        if ((response.status === 404 || response.status === 405) && customKey && customKey.length > 20) {
           try {
             const directEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${requestedModel}:generateContent?key=${encodeURIComponent(customKey)}`;
             const directRes = await fetch(directEndpoint, {
@@ -334,6 +360,7 @@ export async function callGeminiAPI<T = any>(
       return fallbackData;
 
     } catch (networkError) {
+      clearTimeout(timer);
       attempt++;
       if (attempt <= maxRetries) {
         console.warn(`[api-handler] Network error: ${networkError}. Retrying in ${delay / 1000}s...`);
@@ -347,4 +374,108 @@ export async function callGeminiAPI<T = any>(
   }
 
   return fallbackData;
+}
+
+
+/**
+ * Strict AI call for Writing Examiner:
+ * Throws a descriptive Error on 401/404/405/429/500, timeout, or invalid JSON
+ * so the caller never silently falls back to fake marks or rule-based guesses.
+ */
+export async function callGeminiStrict<T = any>(
+  systemPrompt: string,
+  userPrompt: string,
+  model: string = DEFAULT_GEMINI_MODEL
+): Promise<T> {
+  let customKey = typeof window !== 'undefined' ? localStorage.getItem('GEMINI_API_KEY') : null;
+  if (customKey) {
+    customKey = customKey.trim().replace(/^["']|["']$/g, '').trim();
+  }
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (customKey && customKey.length > 20 && !customKey.includes('placeholder')) {
+    headers['X-Gemini-Api-Key'] = customKey;
+  }
+
+  const payload = {
+    prompt: userPrompt,
+    systemInstruction: systemPrompt,
+    responseMimeType: 'application/json',
+    model
+  };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+
+  try {
+    const endpoint = buildGeminiUrl('/api/gemini/generate');
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      if ((response.status === 404 || response.status === 405) && customKey && customKey.length > 20) {
+        const directEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          model
+        )}:generateContent?key=${encodeURIComponent(customKey)}`;
+        const directRes = await fetch(directEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: userPrompt }] }],
+            systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
+          }),
+          signal: controller.signal
+        });
+        if (!directRes.ok) {
+          throw new Error(`Gemini API request failed (HTTP ${directRes.status}).`);
+        }
+        const directData = await directRes.json();
+        const directText = directData?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const directParsed = cleanAndParseJSON<T>(directText || '');
+        if (!directParsed) {
+          throw new Error('Gemini returned an invalid or non-JSON response.');
+        }
+        return directParsed;
+      }
+
+      const errJson = await response.json().catch(() => null);
+      const errMsg = errJson?.error || response.statusText || `HTTP ${response.status}`;
+      if (response.status === 404 || response.status === 405) {
+        throw new Error(
+          `AI Examiner proxy endpoint is not available (HTTP ${response.status}). Deploy the Cloudflare Worker proxy and configure VITE_GEMINI_PROXY_URL.`
+        );
+      }
+      if (response.status === 401) {
+        throw new Error('AI Examiner key is not configured on the server/Worker (HTTP 401).');
+      }
+      if (response.status === 429) {
+        throw new Error('AI Examiner rate limit reached (HTTP 429). Please retry shortly.');
+      }
+      throw new Error(`AI Examiner service error (HTTP ${response.status}): ${errMsg}`);
+    }
+
+    const result = await response.json().catch(() => null);
+    const rawText = result?.text;
+    if (!rawText || typeof rawText !== 'string') {
+      throw new Error('AI Examiner returned an empty response.');
+    }
+
+    const parsed = cleanAndParseJSON<T>(rawText);
+    if (parsed === null || parsed === undefined) {
+      throw new Error('AI Examiner returned malformed JSON.');
+    }
+    return parsed;
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('AI Examiner request timed out. Please try again.');
+    }
+    throw err instanceof Error ? err : new Error('Failed to contact AI Examiner service.');
+  } finally {
+    clearTimeout(timer);
+  }
 }

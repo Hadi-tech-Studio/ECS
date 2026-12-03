@@ -7,7 +7,7 @@
  * with explanations in English and Urdu, and improved full model answers.
  */
 
-import { callGeminiAPI } from './api-handler';
+import { callGeminiAPI, callGeminiStrict } from './api-handler';
 
 export type WritingMistakeType = 
   | 'grammar' 
@@ -1558,28 +1558,12 @@ export function validateWritingStage1(
     suggestions.push('Avoid repeating the same words; develop distinct points across clear sentences.');
   }
 
-  // 3. Topic relevance check (for responses with >= 15 words)
-  let isIrrelevant = false;
-  const sourceText = `${contextPrompt || ''} ${sampleAnswer || ''}`.toLowerCase();
-  const topicKeywords = Array.from(
-    new Set(
-      (sourceText.match(/\b[a-z]{4,}\b/g) || []).filter((w) => !STOPWORDS_FOR_RELEVANCE.has(w))
-    )
-  );
-  if (wordCount >= 15 && topicKeywords.length >= 4) {
-    const studentLower = trimmed.toLowerCase();
-    const matched = topicKeywords.filter((kw) => studentLower.includes(kw));
-    if (matched.length === 0) {
-      isIrrelevant = true;
-      issues.push('Response does not appear to address the given email topic or scenario.');
-      suggestions.push('Read the notice and prompt carefully and address the specific situation, recipient, and required points.');
-    }
-  }
+  // 3. Topic relevance is evaluated by the AI examiner (no brittle keyword-overlap heuristic)
+  const isIrrelevant = false;
 
   // 4. Word count & completeness caps
   let maxAllowedScore = 100;
   if (isRepetitive) maxAllowedScore = Math.min(maxAllowedScore, 15);
-  if (isIrrelevant) maxAllowedScore = Math.min(maxAllowedScore, 22);
 
   if (taskType === 'part4A') {
     if (wordCount < 10) maxAllowedScore = Math.min(maxAllowedScore, 12);
@@ -1663,7 +1647,10 @@ export function analyzeTextClientSide(
     return {
       originalText: text || '',
       mistakes: [],
-      improvedFullAnswer: sampleAnswer || '',
+      improvedFullAnswer:
+        stage1.wordCount === 0
+          ? 'No response was submitted.'
+          : 'No corrected version can be generated because the submitted text consists of gibberish or meaningless characters rather than a genuine attempt.',
       benchmarkModelAnswer: sampleAnswer,
       benchmarkComparisonNotes: stage1.issues.join(' '),
       score: invalidScore,
@@ -2085,18 +2072,16 @@ export async function analyzeWritingWithMistakes(
     scenarioContext?.customRange
   );
 
-  const fallback = analyzeTextClientSide(
-    text,
-    `${scenarioContext?.prompt || ''} ${scenarioContext?.contextNotice || ''}`,
-    targetRegister,
-    scenarioContext?.sampleAnswer,
-    taskType,
-    scenarioContext?.customRange
-  );
-
   // Stage 1 hard stop: never award AI marks for empty or gibberish text
   if (stage1.wordCount === 0 || stage1.isGibberish) {
-    return fallback;
+    return analyzeTextClientSide(
+      text,
+      `${scenarioContext?.prompt || ''} ${scenarioContext?.contextNotice || ''}`,
+      targetRegister,
+      scenarioContext?.sampleAnswer,
+      taskType,
+      scenarioContext?.customRange
+    );
   }
 
   const systemPrompt = `You are a Senior Lead Examiner for ICAP English Communication Skills (ECS) and Aptis General Writing.
@@ -2106,16 +2091,17 @@ Do NOT perform sentence-by-sentence error detection or return an itemized mistak
 Your assessment must cover:
 1. Overall Examiner Overview: Concise overall performance summary.
 2. Grammar, Syntax & Orthography Review: Overall assessment of grammar, vocabulary, sentence structure, spelling, punctuation, and formal/informal register.
-3. Topic Relevance & Task Fulfilment: Whether the student actually answered the given question, addressed the prompt's purpose, and fulfilled all requirements. Identify any missing or weak requirements.
+3. Topic Relevance & Task Fulfilment: Whether the student actually answered the given question, addressed the prompt's purpose, and fulfilled all requirements. Identify any missing or weak requirements. If the response ignores the prompt or is off-topic, award 0-20 marks and CEFR A0/A1.
 4. Weakness Areas Detected: Specific weaknesses (e.g., incomplete points, word-limit issues, weak vocabulary, grammar/coherence problems).
 5. Suggestions for Improvement: Practical, actionable recommendations.
 6. Final Score & Calibrated CEFR Grade:
    - score (0-100): Strictly calibrated; never inflate marks merely for meeting word counts. Gibberish, irrelevant, or incomplete answers must receive low marks.
    - cefrGrade: "A0" | "A1" | "A2" | "B1" | "B2" | "C1" matching the score and actual quality.
 7. Corrected & Improved Version ("improvedFullAnswer"):
-   - Rewrite and improve the student's complete response while preserving the student's original meaning, ideas, topic, and required word limit.
+   - Rewrite and improve the student's complete response into natural, grammatically accurate English while preserving the student's original meaning, ideas, topic, and required word limit.
    - For email tasks, include an appropriate Subject, Greeting, Body, and Closing in the required formal or informal tone.
-   - Do NOT introduce unrelated information or ignore the actual question.
+   - Never return the student's broken original answer verbatim.
+   - Do NOT introduce unrelated information or substitute a generic sample answer.
 
 CRITICAL: Return ONLY valid JSON matching this schema:
 {
@@ -2124,7 +2110,7 @@ CRITICAL: Return ONLY valid JSON matching this schema:
   "topicRelevanceReview": "Assessment of topic relevance and missing/weak requirements...",
   "weaknessAreas": ["Weakness 1", "Weakness 2"],
   "improvementSuggestions": ["Suggestion 1", "Suggestion 2"],
-  "improvedFullAnswer": "Complete corrected and improved version preserving student meaning and word limit...",
+  "improvedFullAnswer": "Complete rewritten and improved version preserving student meaning and word limit...",
   "benchmarkComparisonNotes": "2-3 sentences comparing with the benchmark model answer...",
   "score": 78,
   "cefrGrade": "B2",
@@ -2137,6 +2123,7 @@ CRITICAL: Return ONLY valid JSON matching this schema:
 }`;
 
   const userPrompt = `Context/Prompt: "${scenarioContext?.title || ''} - ${scenarioContext?.prompt || 'Business & Exam Writing'}"
+Context Notice: "${scenarioContext?.contextNotice || 'N/A'}"
 Task Type: ${taskType}
 Target Register: ${targetRegister}
 Required Word Range: ${scenarioContext?.customRange ? `${scenarioContext.customRange.min}-${scenarioContext.customRange.max} words` : 'Follow ICAP ECS task limits'}
@@ -2149,82 +2136,63 @@ Student Submitted Text (${stage1.wordCount} words):
 ${text}
 """`;
 
-  try {
-    const aiResponse = await callGeminiAPI<any>(systemPrompt, userPrompt, null);
+  const aiResponse = await callGeminiStrict<any>(systemPrompt, userPrompt, 'gemini-2.5-flash');
 
-    const improvedAnswer =
-      aiResponse?.improvedFullAnswer ||
-      aiResponse?.improvedAnswer ||
-      aiResponse?.improvedText ||
-      aiResponse?.modelAnswer ||
-      aiResponse?.revisedAnswer ||
-      fallback.improvedFullAnswer;
+  const improvedAnswer =
+    aiResponse?.improvedFullAnswer ||
+    aiResponse?.improvedAnswer ||
+    aiResponse?.improvedText ||
+    aiResponse?.revisedAnswer;
 
-    if (aiResponse && (improvedAnswer || typeof aiResponse.score === 'number' || aiResponse.score)) {
-      const rawParsedScore =
-        typeof aiResponse.score === 'number'
-          ? aiResponse.score
-          : parseInt(aiResponse.score, 10) || fallback.score;
-      const parsedScore = Math.max(0, Math.min(rawParsedScore, stage1.maxAllowedScore));
-      const calibratedCefr = scoreToCefrGrade(parsedScore);
-
-      let resolvedBand = aiResponse.bandRating || fallback.bandRating;
-      if (parsedScore < 15) resolvedBand = 'A0 / Invalid';
-      else if (parsedScore < 35) resolvedBand = 'Beginner (A1)';
-      else if (parsedScore < 55) resolvedBand = 'Elementary (A2)';
-      else if (parsedScore < 75) resolvedBand = 'Intermediate (B1)';
-      else if (parsedScore < 90) resolvedBand = 'Upper-Intermediate (B2)';
-      else resolvedBand = 'Advanced (C1)';
-
-      const aiWeaknesses = Array.isArray(aiResponse.weaknessAreas)
-        ? aiResponse.weaknessAreas.filter((w: unknown) => typeof w === 'string' && w.trim())
-        : [];
-      const mergedWeaknesses = Array.from(new Set([...(stage1.issues || []), ...aiWeaknesses]));
-
-      const aiSuggestions = Array.isArray(aiResponse.improvementSuggestions)
-        ? aiResponse.improvementSuggestions.filter((s: unknown) => typeof s === 'string' && s.trim())
-        : fallback.improvementSuggestions;
-
-      return {
-        originalText: text,
-        mistakes: [],
-        improvedFullAnswer: improvedAnswer,
-        benchmarkModelAnswer: scenarioContext?.sampleAnswer || fallback.benchmarkModelAnswer,
-        benchmarkComparisonNotes: aiResponse.benchmarkComparisonNotes || fallback.benchmarkComparisonNotes,
-        score: parsedScore,
-        cefrGrade: calibratedCefr,
-        bandRating: resolvedBand,
-        toneRegister: aiResponse.toneRegister || fallback.toneRegister,
-        grammarScore: Math.min(
-          typeof aiResponse.grammarScore === 'number' ? aiResponse.grammarScore : fallback.grammarScore,
-          stage1.maxAllowedScore
-        ),
-        vocabularyScore: Math.min(
-          typeof aiResponse.vocabularyScore === 'number' ? aiResponse.vocabularyScore : fallback.vocabularyScore,
-          stage1.maxAllowedScore
-        ),
-        cohesionScore: Math.min(
-          typeof aiResponse.cohesionScore === 'number' ? aiResponse.cohesionScore : fallback.cohesionScore,
-          stage1.maxAllowedScore
-        ),
-        taskAchievementScore: fallback.taskAchievementScore,
-        wordCount: stage1.wordCount,
-        wordCountStatus: stage1.wordCountStatus,
-        validationIssues: stage1.issues,
-        grammarSyntaxReview: aiResponse.grammarSyntaxReview || fallback.grammarSyntaxReview,
-        topicRelevanceReview: aiResponse.topicRelevanceReview || fallback.topicRelevanceReview,
-        weaknessAreas: mergedWeaknesses.length > 0 ? mergedWeaknesses : fallback.weaknessAreas,
-        improvementSuggestions: aiSuggestions,
-        usedAiFallback: false,
-        summaryFeedback: aiResponse.summaryFeedback || aiResponse.summary || fallback.summaryFeedback,
-        urduSummary: aiResponse.urduSummary || aiResponse.urduExplanation || fallback.urduSummary
-      };
-    }
-  } catch (err) {
-    console.warn('[analyzeWritingWithMistakes] Gemini API analysis fallback to client analysis:', err);
+  if (!aiResponse || typeof aiResponse.score !== 'number' || !improvedAnswer || typeof improvedAnswer !== 'string') {
+    throw new Error('AI Examiner returned an incomplete evaluation response. Please retry.');
   }
 
-  return { ...fallback, usedAiFallback: true };
+  const parsedScore = Math.max(0, Math.min(Math.round(aiResponse.score), stage1.maxAllowedScore));
+  const calibratedCefr = scoreToCefrGrade(parsedScore);
+
+  let resolvedBand = 'Upper-Intermediate (B2)';
+  if (parsedScore < 15) resolvedBand = 'A0 / Invalid';
+  else if (parsedScore < 35) resolvedBand = 'Beginner (A1)';
+  else if (parsedScore < 55) resolvedBand = 'Elementary (A2)';
+  else if (parsedScore < 75) resolvedBand = 'Intermediate (B1)';
+  else if (parsedScore < 90) resolvedBand = 'Upper-Intermediate (B2)';
+  else resolvedBand = 'Advanced (C1)';
+
+  const aiWeaknesses = Array.isArray(aiResponse.weaknessAreas)
+    ? aiResponse.weaknessAreas.filter((w: unknown) => typeof w === 'string' && w.trim())
+    : [];
+  const mergedWeaknesses = Array.from(new Set([...(stage1.issues || []), ...aiWeaknesses]));
+
+  const aiSuggestions = Array.isArray(aiResponse.improvementSuggestions)
+    ? aiResponse.improvementSuggestions.filter((s: unknown) => typeof s === 'string' && s.trim())
+    : stage1.suggestions;
+
+  return {
+    originalText: text,
+    mistakes: [],
+    improvedFullAnswer: improvedAnswer.trim(),
+    benchmarkModelAnswer: scenarioContext?.sampleAnswer,
+    benchmarkComparisonNotes: aiResponse.benchmarkComparisonNotes || '',
+    score: parsedScore,
+    cefrGrade: calibratedCefr,
+    bandRating: aiResponse.bandRating || resolvedBand,
+    toneRegister: aiResponse.toneRegister || (targetRegister === 'informal' ? 'Informal' : 'Formal'),
+    grammarScore: Math.max(0, Math.min(100, Number(aiResponse.grammarScore ?? parsedScore))),
+    vocabularyScore: Math.max(0, Math.min(100, Number(aiResponse.vocabularyScore ?? parsedScore))),
+    cohesionScore: Math.max(0, Math.min(100, Number(aiResponse.cohesionScore ?? parsedScore))),
+    taskAchievementScore: parsedScore,
+    wordCount: stage1.wordCount,
+    wordCountStatus: stage1.wordCountStatus,
+    validationIssues: stage1.issues,
+    grammarSyntaxReview: aiResponse.grammarSyntaxReview || '',
+    topicRelevanceReview: aiResponse.topicRelevanceReview || '',
+    weaknessAreas: mergedWeaknesses,
+    improvementSuggestions: aiSuggestions,
+    usedAiFallback: false,
+    summaryFeedback: aiResponse.summaryFeedback || aiResponse.summary || '',
+    urduSummary: aiResponse.urduSummary || aiResponse.urduExplanation || ''
+  };
 }
 
 /**

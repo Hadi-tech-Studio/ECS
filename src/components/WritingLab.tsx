@@ -167,8 +167,12 @@ export const WritingLab: React.FC<WritingLabProps> = ({ onBackToMain }) => {
       } catch {
         // Ignore storage errors
       }
-    } catch {
-      setAnalysisError('Unable to complete AI qualitative assessment right now. Please retry.');
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to complete AI qualitative assessment right now. Please retry.';
+      setAnalysisError(msg);
       setFeedbackResult(null);
     } finally {
       setIsAnalyzing(false);

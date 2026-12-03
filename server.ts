@@ -22,8 +22,8 @@ app.get('/api/gemini/status', (_req, res) => {
   res.json({
     available: hasKey,
     hasServerKey: hasKey,
-    preferredModel: 'gemini-3.1-flash-lite',
-    supportedModels: ['gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash']
+    preferredModel: 'gemini-2.5-flash',
+    supportedModels: ['gemini-2.5-flash', 'gemini-2.0-flash']
   });
 });
 
@@ -82,7 +82,7 @@ app.post('/api/gemini/validate-key', async (req, res) => {
       }
     });
 
-    const candidateModels = ['gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash'];
+    const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
     const activeCandidates = candidateModels.filter(m => !isModelCoolingDown(m));
     const modelsToTry = activeCandidates.length > 0 ? activeCandidates : candidateModels;
     let lastErr: any = null;
@@ -179,15 +179,14 @@ app.post('/api/gemini/generate', async (req, res) => {
       });
     }
 
-    // Supported modern models: gemini-3.1-flash-lite, gemini-flash-latest, gemini-3.8-flash
-    const validModels = ['gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash'];
-    const requestedModel = (model && validModels.includes(model)) ? model : 'gemini-3.1-flash-lite';
+    // Supported modern models: gemini-2.5-flash, gemini-2.0-flash
+    const validModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    const requestedModel = (model && validModels.includes(model)) ? model : 'gemini-2.5-flash';
 
     const baseCandidates = Array.from(new Set([
       requestedModel,
-      'gemini-3.1-flash-lite',
-      'gemini-flash-latest',
-      'gemini-3.8-flash'
+      'gemini-2.5-flash',
+      'gemini-2.0-flash'
     ]));
 
     const activeCandidates = baseCandidates.filter(m => !isModelCoolingDown(m));
