@@ -39,6 +39,8 @@ jobs:
           enablement: true
 
       - name: Build application
+        env:
+          VITE_GEMINI_PROXY_URL: ${{ vars.VITE_GEMINI_PROXY_URL }}
         run: npm run build
 
       - name: Upload artifact
