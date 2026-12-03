@@ -10,8 +10,18 @@ import {
   ChevronUp,
   FileText,
   Moon,
-  Sun
+  Sun,
+  Sparkles,
+  AlertTriangle,
+  Lightbulb,
+  Target
 } from 'lucide-react';
+import {
+  buildClientExamWritingReport,
+  evaluateFullExamWritingReport,
+  ExamWritingInput,
+  FullExamWritingReport
+} from '../../lib/writingFeedback';
 import { GrammarQuestionBankItem } from '../../data/grammarQuestionBank';
 import { VocabularyQuestionItem } from '../../data/vocabularyQuestionBank';
 import { ReadingTestItem } from '../../data/readingQuestionBank';
@@ -174,62 +184,96 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
   const readingRawMax = readingTest?.totalQuestions || 29;
   const readingScaled = Math.round((readingRaw / readingRawMax) * 50);
 
-  // --- WRITING RUBRIC EVALUATION ---
-  let writingScore50 = 0;
+  // --- WRITING RUBRIC EVALUATION (Calibrated Stage-1 + AI Examiner Report) ---
+  const writingInput: ExamWritingInput | null = React.useMemo(() => {
+    if (!writingTest) return null;
+    return {
+      part1: writingTest.part1.questions.map((q) => ({
+        id: q.id,
+        prompt: q.prompt,
+        answer: writingPart1Answers[q.id] || '',
+        sampleAnswer: q.sampleAnswer,
+        maxWords: q.maxWords
+      })),
+      part2: {
+        prompt: writingTest.part2.prompt,
+        answer: writingPart2Answer,
+        sampleAnswer: writingTest.part2.sampleAnswer,
+        minWords: writingTest.part2.minWords || 20,
+        maxWords: writingTest.part2.maxWords || 30
+      },
+      part3: writingTest.part3.memberChats.map((c) => ({
+        id: c.id,
+        memberName: c.memberName,
+        prompt: c.message,
+        answer: writingPart3Answers[c.id] || '',
+        sampleAnswer: c.sampleAnswer,
+        minWords: c.minWords || 30,
+        maxWords: c.maxWords || 40
+      })),
+      part4A: {
+        prompt: writingTest.part4.taskA.prompt,
+        answer: writingPart4AAnswer,
+        sampleAnswer: writingTest.part4.taskA.sampleAnswer,
+        minWords: writingTest.part4.taskA.minWords || 40,
+        maxWords: writingTest.part4.taskA.maxWords || 60
+      },
+      part4B: {
+        prompt: writingTest.part4.taskB.prompt,
+        answer: writingPart4BAnswer,
+        sampleAnswer: writingTest.part4.taskB.sampleAnswer,
+        minWords: writingTest.part4.taskB.minWords || 120,
+        maxWords: writingTest.part4.taskB.maxWords || 150
+      }
+    };
+  }, [
+    writingTest,
+    writingPart1Answers,
+    writingPart2Answer,
+    writingPart3Answers,
+    writingPart4AAnswer,
+    writingPart4BAnswer
+  ]);
+
+  const initialWritingReport = React.useMemo(
+    () => (writingInput ? buildClientExamWritingReport(writingInput) : null),
+    [writingInput]
+  );
+
+  const [aiWritingReport, setAiWritingReport] = useState<FullExamWritingReport | null>(null);
+  const [isEvaluatingWriting, setIsEvaluatingWriting] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!writingInput || (mode !== 'writing' && mode !== 'full')) return;
+    let cancelled = false;
+    setIsEvaluatingWriting(true);
+    evaluateFullExamWritingReport(writingInput)
+      .then((res) => {
+        if (!cancelled) setAiWritingReport(res);
+      })
+      .finally(() => {
+        if (!cancelled) setIsEvaluatingWriting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [writingInput, mode]);
+
+  const activeWritingReport = aiWritingReport || initialWritingReport;
+  const writingScore50 = activeWritingReport ? activeWritingReport.totalMarks : 0;
   let writingTasksCompleted = 0;
   const writingTotalTasks = 11; // 5 (P1) + 1 (P2) + 3 (P3) + 2 (P4)
 
   if (writingTest) {
-    // Part 1: up to 10 marks (2 per item)
     writingTest.part1.questions.forEach((q) => {
-      const wc = countWords(writingPart1Answers[q.id] || '');
-      if (wc >= 1) {
-        writingTasksCompleted++;
-        writingScore50 += wc <= (q.maxWords || 5) ? 2 : 1;
-      }
+      if (countWords(writingPart1Answers[q.id] || '') >= 1) writingTasksCompleted++;
     });
-    // Part 2: up to 10 marks
-    const p2wc = countWords(writingPart2Answer);
-    if (p2wc > 0) {
-      writingTasksCompleted++;
-      const min2 = writingTest.part2.minWords || 20;
-      const max2 = writingTest.part2.maxWords || 30;
-      writingScore50 += p2wc >= min2 && p2wc <= max2 ? 10 : p2wc >= 10 ? 7 : 4;
-    }
-    // Part 3: up to 15 marks (5 per chat)
+    if (countWords(writingPart2Answer) > 0) writingTasksCompleted++;
     writingTest.part3.memberChats.forEach((c) => {
-      const wc = countWords(writingPart3Answers[c.id] || '');
-      if (wc > 0) {
-        writingTasksCompleted++;
-        const min3 = c.minWords || 30;
-        const max3 = c.maxWords || 40;
-        writingScore50 += wc >= min3 && wc <= max3 ? 5 : wc >= 15 ? 3.5 : 2;
-      }
+      if (countWords(writingPart3Answers[c.id] || '') > 0) writingTasksCompleted++;
     });
-    // Part 4A: up to 6 marks, Part 4B: up to 9 marks
-    const p4awc = countWords(writingPart4AAnswer);
-    if (p4awc > 0) {
-      writingTasksCompleted++;
-      writingScore50 +=
-        p4awc >= (writingTest.part4.taskA.minWords || 40) &&
-        p4awc <= (writingTest.part4.taskA.maxWords || 60)
-          ? 6
-          : p4awc >= 25
-          ? 4
-          : 2;
-    }
-    const p4bwc = countWords(writingPart4BAnswer);
-    if (p4bwc > 0) {
-      writingTasksCompleted++;
-      writingScore50 +=
-        p4bwc >= (writingTest.part4.taskB.minWords || 120) &&
-        p4bwc <= (writingTest.part4.taskB.maxWords || 150)
-          ? 9
-          : p4bwc >= 70
-          ? 6
-          : 3;
-    }
-    writingScore50 = Math.round(writingScore50);
+    if (countWords(writingPart4AAnswer) > 0) writingTasksCompleted++;
+    if (countWords(writingPart4BAnswer) > 0) writingTasksCompleted++;
   }
 
   const fullTotal = coreRaw + readingScaled + writingScore50;
@@ -685,10 +729,152 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
               </div>
             )}
 
-            {(mode === 'writing' || mode === 'full') && writingTest && (
+            {(mode === 'writing' || mode === 'full') && writingTest && activeWritingReport && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-6">
-                <h2 className="text-lg font-bold">Writing Model Answers &amp; Marking Guide</h2>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
+                      <Award className="w-4 h-4" />
+                      <span>AI Examiner Assessment Report</span>
+                    </div>
+                    <h2 className="text-lg sm:text-xl font-bold mt-1">
+                      Writing Performance &amp; Model Answers
+                    </h2>
+                    {isEvaluatingWriting && (
+                      <p className="text-xs text-blue-500 mt-0.5">Refining AI examiner evaluation...</p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-center">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Total Marks</div>
+                      <div className="text-xl font-extrabold">{activeWritingReport.totalMarks}/{activeWritingReport.maxMarks}</div>
+                    </div>
+                    <div className="px-4 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-center">
+                      <div className="text-[10px] font-bold uppercase">CEFR Grade</div>
+                      <div className="text-xl font-extrabold">{activeWritingReport.cefrGrade}</div>
+                    </div>
+                  </div>
+                </div>
 
+                {/* 1. EXAMINER ASSESSMENT OVERVIEW */}
+                <div className="space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-blue-500">
+                    1. Examiner Assessment Overview
+                  </h3>
+                  <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {activeWritingReport.overviewSummary}
+                  </p>
+                  <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                    <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                      <thead>
+                        <tr className="bg-slate-50 dark:bg-slate-800/70">
+                          <th className="p-3 font-bold">Task</th>
+                          <th className="p-3 font-bold">Word Count</th>
+                          <th className="p-3 font-bold">Required Limit</th>
+                          <th className="p-3 font-bold">Marks</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activeWritingReport.taskSummaries.map((ts) => (
+                          <tr key={ts.partLabel} className="border-t border-slate-200 dark:border-slate-800">
+                            <td className="p-3 font-semibold">{ts.partLabel}</td>
+                            <td className="p-3">{ts.wordCount} words</td>
+                            <td className="p-3 text-slate-500 dark:text-slate-400">{ts.requiredLimit}</td>
+                            <td className="p-3 font-bold">{ts.marksAwarded} / {ts.maxMarks}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* 2. GRAMMAR, SYNTAX & ORTHOGRAPHY REVIEW & 3. TOPIC RELEVANCE */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-1.5">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-500">
+                      <FileText className="w-4 h-4" />
+                      <span>2. Grammar, Syntax &amp; Orthography Review</span>
+                    </div>
+                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                      {activeWritingReport.grammarSyntaxReview}
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-1.5">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-500">
+                      <Target className="w-4 h-4" />
+                      <span>3. Topic Relevance &amp; Task Fulfilment</span>
+                    </div>
+                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                      {activeWritingReport.topicRelevanceReview}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 4. WEAKNESS AREAS DETECTED (Parts 1, 2, 3, 4) & 5. SUGGESTIONS FOR IMPROVEMENT */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-2.5">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-500">
+                      <AlertTriangle className="w-4 h-4" />
+                      <span>4. Weakness Areas Detected</span>
+                    </div>
+                    <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                      <li><strong>Part 1:</strong> {activeWritingReport.weaknessByPart.part1}</li>
+                      <li><strong>Part 2:</strong> {activeWritingReport.weaknessByPart.part2}</li>
+                      <li><strong>Part 3:</strong> {activeWritingReport.weaknessByPart.part3}</li>
+                      <li><strong>Part 4:</strong> {activeWritingReport.weaknessByPart.part4}</li>
+                    </ul>
+                  </div>
+
+                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-2.5">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-purple-500">
+                      <Lightbulb className="w-4 h-4" />
+                      <span>5. Suggestions for Improvement</span>
+                    </div>
+                    <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                      {activeWritingReport.suggestions.map((s, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span>{s}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                {/* 7. CORRECTED & IMPROVED MODEL ANSWER (Parts 1–4) */}
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-500">
+                    <Sparkles className="w-4 h-4" />
+                    <span>7. Corrected &amp; Improved Model Answers (Original vs Improved)</span>
+                  </div>
+                  {activeWritingReport.taskSummaries.map((ts) => (
+                    <div key={ts.partLabel} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-sm">{ts.partLabel}</span>
+                        <span className="text-xs font-semibold text-slate-500">
+                          {ts.wordCount} words • {ts.marksAwarded}/{ts.maxMarks} marks
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs sm:text-sm">
+                        <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                          <div className="text-[11px] font-bold uppercase text-slate-500 mb-1">
+                            Your Original Response
+                          </div>
+                          <p className="whitespace-pre-line text-slate-700 dark:text-slate-300">{ts.originalText}</p>
+                        </div>
+                        <div className="p-3.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-500/30">
+                          <div className="text-[11px] font-bold uppercase text-emerald-600 dark:text-emerald-400 mb-1">
+                            Corrected &amp; Improved Version
+                          </div>
+                          <p className="whitespace-pre-line text-slate-800 dark:text-slate-200">{ts.improvedVersion}</p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Official Marking Criteria Reference */}
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
                   <div className="font-bold uppercase text-slate-600 dark:text-slate-300">Official Marking Criteria</div>
                   <ul className="list-disc pl-5 space-y-1 text-slate-600 dark:text-slate-300">
@@ -698,74 +884,6 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
                     <li><strong>Part 4A (Informal):</strong> {WRITING_MARKING_GUIDE.part4.taskA.criteria.join(' ')}</li>
                     <li><strong>Part 4B (Formal):</strong> {WRITING_MARKING_GUIDE.part4.taskB.criteria.join(' ')}</li>
                   </ul>
-                </div>
-
-                {/* Model Answers & Submitted Responses */}
-                <div className="space-y-4 text-sm">
-                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                    <div className="font-bold mb-2">Part 1 — Word-Level Responses</div>
-                    <div className="space-y-2 text-xs">
-                      {writingTest.part1.questions.map((q, idx) => (
-                        <div key={q.id} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/40">
-                          <div className="font-semibold text-slate-700 dark:text-slate-200">
-                            {idx + 1}. {q.prompt}
-                          </div>
-                          <div className="mt-1 text-slate-600 dark:text-slate-300">
-                            Your Answer: <strong>{writingPart1Answers[q.id]?.trim() || 'Not answered'}</strong> | Sample:{' '}
-                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{q.sampleAnswer}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-                    <div className="font-bold">Part 2 — Form Completion</div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      <strong>Your Response ({countWords(writingPart2Answer)} words):</strong>{' '}
-                      {writingPart2Answer.trim() || 'Not answered'}
-                    </div>
-                    <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 pt-1">Model Answer:</div>
-                    <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">{writingTest.part2.sampleAnswer}</p>
-                  </div>
-                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                    <div className="font-bold mb-2">Part 3 — Club Chat Replies</div>
-                    <div className="space-y-3">
-                      {writingTest.part3.memberChats.map((c) => {
-                        const ans = writingPart3Answers[c.id] || '';
-                        return (
-                          <div key={c.id} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/40 space-y-1 text-xs">
-                            <div className="font-bold">{c.memberName}</div>
-                            <div className="text-slate-500 dark:text-slate-400">
-                              <strong>Your Reply ({countWords(ans)} words):</strong> {ans.trim() || 'Not answered'}
-                            </div>
-                            <div className="text-emerald-700 dark:text-emerald-400">
-                              <strong>Model Reply:</strong> {c.sampleAnswer}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
-                    <div>
-                      <div className="font-bold mb-1">Part 4 Task A — Informal Email</div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mb-1.5 whitespace-pre-line">
-                        <strong>Your Email ({countWords(writingPart4AAnswer)} words):</strong>{' '}
-                        {writingPart4AAnswer.trim() || 'Not answered'}
-                      </div>
-                      <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Model Answer:</div>
-                      <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">{writingTest.part4.taskA.sampleAnswer}</p>
-                    </div>
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
-                      <div className="font-bold mb-1">Part 4 Task B — Formal Email</div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mb-1.5 whitespace-pre-line">
-                        <strong>Your Email ({countWords(writingPart4BAnswer)} words):</strong>{' '}
-                        {writingPart4BAnswer.trim() || 'Not answered'}
-                      </div>
-                      <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Model Answer:</div>
-                      <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">{writingTest.part4.taskB.sampleAnswer}</p>
-                    </div>
-                  </div>
                 </div>
               </div>
             )}

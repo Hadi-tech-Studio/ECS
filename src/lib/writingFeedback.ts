@@ -32,6 +32,8 @@ export interface WritingMistake {
   endIndex: number;
 }
 
+export type CefrGrade = 'A0' | 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
+
 export interface WritingFeedbackResult {
   originalText: string;
   mistakes: WritingMistake[];
@@ -39,6 +41,7 @@ export interface WritingFeedbackResult {
   benchmarkModelAnswer?: string;
   benchmarkComparisonNotes?: string;
   score: number; // 0-100
+  cefrGrade?: CefrGrade;
   bandRating: string;
   toneRegister: 'Formal' | 'Informal' | 'Mixed';
   grammarScore: number;
@@ -47,11 +50,24 @@ export interface WritingFeedbackResult {
   taskAchievementScore?: number;
   wordCount?: number;
   wordCountStatus?: 'empty' | 'too_short' | 'valid' | 'too_long';
+  requiredWordLimitLabel?: string;
   validationIssues?: string[];
+  grammarSyntaxReview?: string;
+  topicRelevanceReview?: string;
+  weaknessAreas?: string[];
   improvementSuggestions?: string[];
   usedAiFallback?: boolean;
   summaryFeedback: string;
   urduSummary?: string;
+}
+
+export function scoreToCefrGrade(score: number): CefrGrade {
+  if (score < 15) return 'A0';
+  if (score < 35) return 'A1';
+  if (score < 55) return 'A2';
+  if (score < 75) return 'B1';
+  if (score < 90) return 'B2';
+  return 'C1';
 }
 
 // Extensive dictionary of common spelling mistakes (word -> correct)
@@ -1643,13 +1659,15 @@ export function analyzeTextClientSide(
   const stage1 = validateWritingStage1(text, contextPrompt, register, sampleAnswer, taskType, customRange);
 
   if (stage1.wordCount === 0 || stage1.isGibberish) {
+    const invalidScore = stage1.isGibberish ? Math.min(4, stage1.maxAllowedScore) : 0;
     return {
       originalText: text || '',
-      mistakes: stage1.mistakes,
+      mistakes: [],
       improvedFullAnswer: sampleAnswer || '',
       benchmarkModelAnswer: sampleAnswer,
       benchmarkComparisonNotes: stage1.issues.join(' '),
-      score: stage1.isGibberish ? Math.min(4, stage1.maxAllowedScore) : 0,
+      score: invalidScore,
+      cefrGrade: 'A0',
       bandRating: stage1.wordCount === 0 ? 'Unattempted' : 'A0 / Invalid',
       toneRegister: register === 'informal' ? 'Informal' : 'Formal',
       grammarScore: 0,
@@ -1659,6 +1677,15 @@ export function analyzeTextClientSide(
       wordCount: stage1.wordCount,
       wordCountStatus: stage1.wordCountStatus,
       validationIssues: stage1.issues,
+      grammarSyntaxReview:
+        stage1.wordCount === 0
+          ? 'No response was submitted for grammar, vocabulary, spelling, or punctuation evaluation.'
+          : 'Submitted text contains gibberish, random characters, or meaningless repetition and cannot be assessed as valid English.',
+      topicRelevanceReview:
+        stage1.wordCount === 0
+          ? 'Task requirements were not addressed because no answer was provided.'
+          : 'Response does not address the given prompt or fulfill the task requirements.',
+      weaknessAreas: stage1.issues,
       improvementSuggestions: stage1.suggestions,
       summaryFeedback: stage1.issues.join(' '),
       urduSummary:
@@ -1991,13 +2018,24 @@ export function analyzeTextClientSide(
 
   const benchmarkNotes = generateBenchmarkComparisonNotes(text, sampleAnswer, undefined, register, taskType);
 
+  const calibratedCefr = scoreToCefrGrade(baseScore);
+  const grammarSyntaxReview =
+    mistakes.length === 0
+      ? 'Grammar, sentence structure, spelling, and punctuation are generally accurate with no major mechanical faults detected.'
+      : `Detected ${mistakes.length} overall language/mechanical area(s) to refine across grammar, spelling, punctuation, or register.`;
+  const topicRelevanceReview =
+    stage1.issues.length > 0
+      ? stage1.issues.join(' ')
+      : 'The response addresses the main task prompt and maintains appropriate context.';
+
   return {
     originalText: text,
-    mistakes,
+    mistakes: [],
     improvedFullAnswer,
     benchmarkModelAnswer: sampleAnswer,
     benchmarkComparisonNotes: benchmarkNotes,
     score: baseScore,
+    cefrGrade: calibratedCefr,
     bandRating,
     toneRegister: register === 'formal' ? 'Formal' : register === 'informal' ? 'Informal' : 'Formal',
     grammarScore,
@@ -2007,6 +2045,9 @@ export function analyzeTextClientSide(
     wordCount: stage1.wordCount,
     wordCountStatus: stage1.wordCountStatus,
     validationIssues: stage1.issues,
+    grammarSyntaxReview,
+    topicRelevanceReview,
+    weaknessAreas: stage1.issues.length > 0 ? stage1.issues : allSuggestions.slice(0, 2),
     improvementSuggestions: allSuggestions,
     summaryFeedback,
     urduSummary
@@ -2059,67 +2100,51 @@ export async function analyzeWritingWithMistakes(
   }
 
   const systemPrompt = `You are a Senior Lead Examiner for ICAP English Communication Skills (ECS) and Aptis General Writing.
-Carefully examine the student's submitted response and COMPARE IT with the suggested benchmark model answer.
-Your mission is to perform a thorough, uncompromising, multi-dimensional error analysis:
-1. Detect and identify ALL genuine mistakes across every category:
-   - Spelling: Misspelled words, letter transpositions, typos.
-   - Capitalization: Capitalization of 'I', start of sentences, proper nouns, days, months, and languages.
-   - Punctuation: Missing commas after transitions, question marks on direct requests, apostrophes, spacing around punctuation.
-   - Subject-Verb Agreement: Singular vs. plural matching (he has vs. he have, there is vs. there are, everyone is vs. everyone are, etc.).
-   - Grammar: Verb tenses, auxiliary verbs, modal verbs without 'to', infinitives, prepositions, and articles.
-   - Sentence Structure: Run-ons, comma splices, fragments, awkward syntax, and missing dummy subjects ('It is...').
-   - Word Choice: Imprecise diction, easily confused words (affect/effect, lose/loose, their/there, advice/advise), and collocations.
-   - Formatting: Formal email salutations, polite openings, paragraph layout, and appropriate sign-offs.
-   - Clarity: Redundant expressions, tautologies, and wordiness.
-   - Tone & Register: Formality compliance according to recipient (formal for management/firm, informal for friends/peers).
+Evaluate the student's OVERALL writing performance strictly according to ICAP ECS marking criteria.
+Do NOT perform sentence-by-sentence error detection or return an itemized mistake list.
 
-CRITICAL INSTRUCTIONS FOR ACCURACY (ELIMINATING FALSE POSITIVES):
-- For Part 1, Part 2, and Part 3: DO NOT penalize or flag missing terminal punctuation (periods/full stops at the end of the text). Short form responses (e.g., job titles, city names, brief hobbies) and conversational chat messages do NOT require terminal full stops.
-- In Part 1, Part 2, and Part 3: Focus on detecting and correcting ALL spelling mistakes while accepting valid concise wording and synonyms.
-- Whitelist and NEVER flag as spelling errors: Pakistani city names (Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, Quetta, etc.), common Pakistani names, or standard accounting/business terminology (ICAP, CA, ledger, audit, debit, credit, voucher, accrual).
-- Focus strictly on genuine errors: real misspellings, real grammatical flaws, capitalization faults, or formatting omissions.
-
-2. For each mistake, specify:
-   - original: the EXACT substring from student text containing the mistake (what is wrong)
-   - replacement: the clean, corrected replacement snippet (corrected version)
-   - type: "spelling" | "punctuation" | "grammar" | "sentence_structure" | "word_choice" | "capitalization" | "subject_verb_agreement" | "formatting" | "clarity" | "tone"
-   - explanation: a specific, actionable reason explaining why this is wrong and how the correction improves it
-   - urduExplanation: an Urdu explanation of the rule
-3. Provide an "improvedFullAnswer": a polished, pristine, fully improved version of the entire student draft that fixes all issues while preserving the student's meaning.
-4. Provide "benchmarkComparisonNotes": 2-3 specific sentences analyzing how the student's answer compares with the suggested answer in terms of content coverage, vocabulary level, and structural coherence.
-5. Provide score (0-100), bandRating ("Beginner" | "Intermediate" | "CA Professional"), toneRegister ("Formal" | "Informal"), grammarScore, vocabularyScore, cohesionScore, summaryFeedback, and urduSummary.
+Your assessment must cover:
+1. Overall Examiner Overview: Concise overall performance summary.
+2. Grammar, Syntax & Orthography Review: Overall assessment of grammar, vocabulary, sentence structure, spelling, punctuation, and formal/informal register.
+3. Topic Relevance & Task Fulfilment: Whether the student actually answered the given question, addressed the prompt's purpose, and fulfilled all requirements. Identify any missing or weak requirements.
+4. Weakness Areas Detected: Specific weaknesses (e.g., incomplete points, word-limit issues, weak vocabulary, grammar/coherence problems).
+5. Suggestions for Improvement: Practical, actionable recommendations.
+6. Final Score & Calibrated CEFR Grade:
+   - score (0-100): Strictly calibrated; never inflate marks merely for meeting word counts. Gibberish, irrelevant, or incomplete answers must receive low marks.
+   - cefrGrade: "A0" | "A1" | "A2" | "B1" | "B2" | "C1" matching the score and actual quality.
+7. Corrected & Improved Version ("improvedFullAnswer"):
+   - Rewrite and improve the student's complete response while preserving the student's original meaning, ideas, topic, and required word limit.
+   - For email tasks, include an appropriate Subject, Greeting, Body, and Closing in the required formal or informal tone.
+   - Do NOT introduce unrelated information or ignore the actual question.
 
 CRITICAL: Return ONLY valid JSON matching this schema:
 {
-  "mistakes": [
-    {
-      "original": "exact error string",
-      "replacement": "corrected string",
-      "type": "spelling" | "punctuation" | "grammar" | "sentence_structure" | "word_choice" | "capitalization" | "subject_verb_agreement" | "formatting" | "clarity" | "tone",
-      "explanation": "concise explanation",
-      "urduExplanation": "اردو وضاحت"
-    }
-  ],
-  "improvedFullAnswer": "Complete rewritten and polished answer...",
-  "benchmarkComparisonNotes": "Comparison with suggested answer...",
-  "score": 82,
-  "bandRating": "CA Professional",
+  "summaryFeedback": "Brief overall examiner assessment...",
+  "grammarSyntaxReview": "Overall grammar, vocabulary, sentence structure, spelling, and punctuation review...",
+  "topicRelevanceReview": "Assessment of topic relevance and missing/weak requirements...",
+  "weaknessAreas": ["Weakness 1", "Weakness 2"],
+  "improvementSuggestions": ["Suggestion 1", "Suggestion 2"],
+  "improvedFullAnswer": "Complete corrected and improved version preserving student meaning and word limit...",
+  "benchmarkComparisonNotes": "2-3 sentences comparing with the benchmark model answer...",
+  "score": 78,
+  "cefrGrade": "B2",
+  "bandRating": "Upper-Intermediate (B2)",
   "toneRegister": "Formal",
-  "grammarScore": 85,
-  "vocabularyScore": 82,
-  "cohesionScore": 80,
-  "summaryFeedback": "Specific feedback",
-  "urduSummary": "اردو خلاصہ"
+  "grammarScore": 78,
+  "vocabularyScore": 76,
+  "cohesionScore": 75,
+  "urduSummary": "مختصر اردو خلاصہ"
 }`;
 
   const userPrompt = `Context/Prompt: "${scenarioContext?.title || ''} - ${scenarioContext?.prompt || 'Business & Exam Writing'}"
 Task Type: ${taskType}
 Target Register: ${targetRegister}
+Required Word Range: ${scenarioContext?.customRange ? `${scenarioContext.customRange.min}-${scenarioContext.customRange.max} words` : 'Follow ICAP ECS task limits'}
 Suggested Benchmark Model Answer:
 """
 ${scenarioContext?.sampleAnswer || 'N/A'}
 """
-Student Submitted Text:
+Student Submitted Text (${stage1.wordCount} words):
 """
 ${text}
 """`;
@@ -2127,104 +2152,69 @@ ${text}
   try {
     const aiResponse = await callGeminiAPI<any>(systemPrompt, userPrompt, null);
 
-    const rawMistakes = Array.isArray(aiResponse?.mistakes)
-      ? aiResponse.mistakes
-      : (Array.isArray(aiResponse?.errors)
-        ? aiResponse.errors
-        : (Array.isArray(aiResponse?.sentences) ? aiResponse.sentences : []));
-
-    const improvedAnswer = aiResponse?.improvedFullAnswer ||
+    const improvedAnswer =
+      aiResponse?.improvedFullAnswer ||
       aiResponse?.improvedAnswer ||
       aiResponse?.improvedText ||
       aiResponse?.modelAnswer ||
       aiResponse?.revisedAnswer ||
       fallback.improvedFullAnswer;
 
-    if (aiResponse && (rawMistakes.length > 0 || improvedAnswer || typeof aiResponse.score === 'number' || aiResponse.score)) {
-      // Map and locate indices in original text
-      const mappedMistakes: WritingMistake[] = [];
-      let mIdx = 1;
-
-      for (const m of rawMistakes) {
-        const originalSnippet = m.original || m.originalSentence || m.error || m.mistake || m.text || '';
-        const replacementSnippet = m.replacement || m.correctedSentence || m.correction || m.suggested || m.suggestion || '';
-        if (!originalSnippet || !replacementSnippet) continue;
-
-        let detectedType: WritingMistakeType = 'grammar';
-        const rawTypeStr = (m.type || m.errorType || '').toLowerCase();
-        if (rawTypeStr.includes('spell')) detectedType = 'spelling';
-        else if (rawTypeStr.includes('capital')) detectedType = 'capitalization';
-        else if (rawTypeStr.includes('subject') || rawTypeStr.includes('agreement') || rawTypeStr.includes('s-v')) detectedType = 'subject_verb_agreement';
-        else if (rawTypeStr.includes('format') || rawTypeStr.includes('salutation') || rawTypeStr.includes('sign-off')) detectedType = 'formatting';
-        else if (rawTypeStr.includes('punct')) detectedType = 'punctuation';
-        else if (rawTypeStr.includes('word') || rawTypeStr.includes('vocab')) detectedType = 'word_choice';
-        else if (rawTypeStr.includes('struct') || rawTypeStr.includes('syntax') || rawTypeStr.includes('run-on') || rawTypeStr.includes('splice')) detectedType = 'sentence_structure';
-        else if (rawTypeStr.includes('clar') || rawTypeStr.includes('redund')) detectedType = 'clarity';
-        else if (rawTypeStr.includes('tone') || rawTypeStr.includes('regis')) detectedType = 'tone';
-
-        // Filter out false terminal punctuation errors on Parts 1, 2, and 3
-        if (isShortOrInformalPart && detectedType === 'punctuation') {
-          const expl = (m.explanation || '').toLowerCase();
-          if (expl.includes('full stop') || expl.includes('period') || expl.includes('terminal') || originalSnippet === '.' || replacementSnippet === '.') {
-            continue;
-          }
-        }
-
-        const startIndex = text.indexOf(originalSnippet);
-        const endIndex = startIndex !== -1 ? startIndex + originalSnippet.length : 0;
-
-        mappedMistakes.push({
-          id: `ai-${mIdx++}`,
-          original: originalSnippet,
-          replacement: replacementSnippet,
-          type: detectedType,
-          explanation: m.explanation || `Corrected '${originalSnippet}' to '${replacementSnippet}'.`,
-          urduExplanation: m.urduExplanation,
-          startIndex: startIndex !== -1 ? startIndex : 0,
-          endIndex: endIndex !== -1 ? endIndex : originalSnippet.length
-        });
-      }
-
-      // Merge with any client-side errors that might have been missed by AI
-      for (const clientMistake of fallback.mistakes) {
-        const alreadyExists = mappedMistakes.some(
-          m => m.original.toLowerCase() === clientMistake.original.toLowerCase()
-        );
-        if (!alreadyExists) {
-          mappedMistakes.push(clientMistake);
-        }
-      }
-
-      mappedMistakes.sort((a, b) => a.startIndex - b.startIndex);
-
-      const rawParsedScore = typeof aiResponse.score === 'number'
-        ? aiResponse.score
-        : (parseInt(aiResponse.score, 10) || fallback.score);
+    if (aiResponse && (improvedAnswer || typeof aiResponse.score === 'number' || aiResponse.score)) {
+      const rawParsedScore =
+        typeof aiResponse.score === 'number'
+          ? aiResponse.score
+          : parseInt(aiResponse.score, 10) || fallback.score;
       const parsedScore = Math.max(0, Math.min(rawParsedScore, stage1.maxAllowedScore));
+      const calibratedCefr = scoreToCefrGrade(parsedScore);
 
       let resolvedBand = aiResponse.bandRating || fallback.bandRating;
       if (parsedScore < 15) resolvedBand = 'A0 / Invalid';
-      else if (parsedScore < 45) resolvedBand = 'Beginner (A1/A2)';
-      else if (parsedScore < 65) resolvedBand = 'Intermediate (B1)';
-      else if (parsedScore < 80) resolvedBand = 'Upper-Intermediate (B2)';
+      else if (parsedScore < 35) resolvedBand = 'Beginner (A1)';
+      else if (parsedScore < 55) resolvedBand = 'Elementary (A2)';
+      else if (parsedScore < 75) resolvedBand = 'Intermediate (B1)';
+      else if (parsedScore < 90) resolvedBand = 'Upper-Intermediate (B2)';
+      else resolvedBand = 'Advanced (C1)';
+
+      const aiWeaknesses = Array.isArray(aiResponse.weaknessAreas)
+        ? aiResponse.weaknessAreas.filter((w: unknown) => typeof w === 'string' && w.trim())
+        : [];
+      const mergedWeaknesses = Array.from(new Set([...(stage1.issues || []), ...aiWeaknesses]));
+
+      const aiSuggestions = Array.isArray(aiResponse.improvementSuggestions)
+        ? aiResponse.improvementSuggestions.filter((s: unknown) => typeof s === 'string' && s.trim())
+        : fallback.improvementSuggestions;
 
       return {
         originalText: text,
-        mistakes: mappedMistakes.length > 0 ? mappedMistakes : fallback.mistakes,
+        mistakes: [],
         improvedFullAnswer: improvedAnswer,
         benchmarkModelAnswer: scenarioContext?.sampleAnswer || fallback.benchmarkModelAnswer,
         benchmarkComparisonNotes: aiResponse.benchmarkComparisonNotes || fallback.benchmarkComparisonNotes,
         score: parsedScore,
+        cefrGrade: calibratedCefr,
         bandRating: resolvedBand,
         toneRegister: aiResponse.toneRegister || fallback.toneRegister,
-        grammarScore: Math.min(typeof aiResponse.grammarScore === 'number' ? aiResponse.grammarScore : fallback.grammarScore, stage1.maxAllowedScore),
-        vocabularyScore: Math.min(typeof aiResponse.vocabularyScore === 'number' ? aiResponse.vocabularyScore : fallback.vocabularyScore, stage1.maxAllowedScore),
-        cohesionScore: Math.min(typeof aiResponse.cohesionScore === 'number' ? aiResponse.cohesionScore : fallback.cohesionScore, stage1.maxAllowedScore),
+        grammarScore: Math.min(
+          typeof aiResponse.grammarScore === 'number' ? aiResponse.grammarScore : fallback.grammarScore,
+          stage1.maxAllowedScore
+        ),
+        vocabularyScore: Math.min(
+          typeof aiResponse.vocabularyScore === 'number' ? aiResponse.vocabularyScore : fallback.vocabularyScore,
+          stage1.maxAllowedScore
+        ),
+        cohesionScore: Math.min(
+          typeof aiResponse.cohesionScore === 'number' ? aiResponse.cohesionScore : fallback.cohesionScore,
+          stage1.maxAllowedScore
+        ),
         taskAchievementScore: fallback.taskAchievementScore,
         wordCount: stage1.wordCount,
         wordCountStatus: stage1.wordCountStatus,
         validationIssues: stage1.issues,
-        improvementSuggestions: fallback.improvementSuggestions,
+        grammarSyntaxReview: aiResponse.grammarSyntaxReview || fallback.grammarSyntaxReview,
+        topicRelevanceReview: aiResponse.topicRelevanceReview || fallback.topicRelevanceReview,
+        weaknessAreas: mergedWeaknesses.length > 0 ? mergedWeaknesses : fallback.weaknessAreas,
+        improvementSuggestions: aiSuggestions,
         usedAiFallback: false,
         summaryFeedback: aiResponse.summaryFeedback || aiResponse.summary || fallback.summaryFeedback,
         urduSummary: aiResponse.urduSummary || aiResponse.urduExplanation || fallback.urduSummary
@@ -2284,4 +2274,313 @@ export function evaluateExamWritingTaskSync(
     sampleAnswer,
     taskInfo.taskType || 'general'
   );
+}
+
+
+export interface ExamPartTaskSummary {
+  partLabel: string;
+  wordCount: number;
+  requiredLimit: string;
+  marksAwarded: number;
+  maxMarks: number;
+  originalText: string;
+  improvedVersion: string;
+}
+
+export interface FullExamWritingReport {
+  overviewSummary: string;
+  taskSummaries: ExamPartTaskSummary[];
+  grammarSyntaxReview: string;
+  topicRelevanceReview: string;
+  weaknessByPart: {
+    part1: string;
+    part2: string;
+    part3: string;
+    part4: string;
+  };
+  suggestions: string[];
+  totalMarks: number;
+  maxMarks: number;
+  cefrGrade: CefrGrade;
+  usedAi: boolean;
+}
+
+export interface ExamWritingInput {
+  part1: Array<{ id: string; prompt: string; answer: string; sampleAnswer: string; maxWords?: number }>;
+  part2: { prompt: string; answer: string; sampleAnswer: string; minWords: number; maxWords: number };
+  part3: Array<{ id: string; memberName: string; prompt: string; answer: string; sampleAnswer: string; minWords: number; maxWords: number }>;
+  part4A: { prompt: string; answer: string; sampleAnswer: string; minWords: number; maxWords: number };
+  part4B: { prompt: string; answer: string; sampleAnswer: string; minWords: number; maxWords: number };
+}
+
+function countWordsSimple(text: string): number {
+  const t = text.trim();
+  return t ? t.split(/\s+/).length : 0;
+}
+
+export function buildClientExamWritingReport(input: ExamWritingInput): FullExamWritingReport {
+  const p1Results = input.part1.map((item) =>
+    evaluateExamWritingTaskSync(item.answer, item.sampleAnswer, {
+      taskName: 'Part 1 Word-Level Writing',
+      prompt: item.prompt,
+      register: 'informal',
+      taskType: 'part1'
+    })
+  );
+  const p1Marks = Number(
+    p1Results.reduce((acc, r) => acc + (r.score / 100) * 2, 0).toFixed(1)
+  );
+
+  const p2Res = evaluateExamWritingTaskSync(input.part2.answer, input.part2.sampleAnswer, {
+    taskName: 'Part 2 Short Text Writing',
+    prompt: input.part2.prompt,
+    register: 'formal',
+    taskType: 'part2'
+  });
+  const p2Marks = Number(((p2Res.score / 100) * 10).toFixed(1));
+
+  const p3Results = input.part3.map((c) =>
+    evaluateExamWritingTaskSync(c.answer, c.sampleAnswer, {
+      taskName: `Part 3 Chat (${c.memberName})`,
+      prompt: c.prompt,
+      register: 'informal',
+      taskType: 'part3'
+    })
+  );
+  const p3Marks = Number(
+    p3Results.reduce((acc, r) => acc + (r.score / 100) * 5, 0).toFixed(1)
+  );
+
+  const p4aRes = evaluateExamWritingTaskSync(input.part4A.answer, input.part4A.sampleAnswer, {
+    taskName: 'Part 4A Informal Email',
+    prompt: input.part4A.prompt,
+    register: 'informal',
+    taskType: 'part4A'
+  });
+  const p4aMarks = Number(((p4aRes.score / 100) * 6).toFixed(1));
+
+  const p4bRes = evaluateExamWritingTaskSync(input.part4B.answer, input.part4B.sampleAnswer, {
+    taskName: 'Part 4B Formal Email',
+    prompt: input.part4B.prompt,
+    register: 'formal',
+    taskType: 'part4B'
+  });
+  const p4bMarks = Number(((p4bRes.score / 100) * 9).toFixed(1));
+
+  const totalMarks = Math.min(50, Math.round(p1Marks + p2Marks + p3Marks + p4aMarks + p4bMarks));
+  const pct = Math.round((totalMarks / 50) * 100);
+  const cefrGrade = scoreToCefrGrade(pct);
+
+  const p1Words = input.part1.reduce((acc, q) => acc + countWordsSimple(q.answer), 0);
+  const p2Words = countWordsSimple(input.part2.answer);
+  const p3Words = input.part3.reduce((acc, c) => acc + countWordsSimple(c.answer), 0);
+  const p4aWords = countWordsSimple(input.part4A.answer);
+  const p4bWords = countWordsSimple(input.part4B.answer);
+
+  const taskSummaries: ExamPartTaskSummary[] = [
+    {
+      partLabel: 'Part 1 — Word-Level Writing (5 items)',
+      wordCount: p1Words,
+      requiredLimit: '1–5 words per item',
+      marksAwarded: Math.min(10, Math.round(p1Marks * 10) / 10),
+      maxMarks: 10,
+      originalText: input.part1.map((q, i) => `${i + 1}. ${q.answer.trim() || '(Not answered)'}`).join('\n'),
+      improvedVersion: input.part1.map((q, i) => `${i + 1}. ${p1Results[i].improvedFullAnswer || q.sampleAnswer}`).join('\n')
+    },
+    {
+      partLabel: 'Part 2 — Short Text Writing',
+      wordCount: p2Words,
+      requiredLimit: `${input.part2.minWords}–${input.part2.maxWords} words`,
+      marksAwarded: Math.min(10, Math.round(p2Marks * 10) / 10),
+      maxMarks: 10,
+      originalText: input.part2.answer.trim() || '(Not answered)',
+      improvedVersion: p2Res.improvedFullAnswer || input.part2.sampleAnswer
+    },
+    {
+      partLabel: 'Part 3 — Three Written Responses',
+      wordCount: p3Words,
+      requiredLimit: '30–40 words each',
+      marksAwarded: Math.min(15, Math.round(p3Marks * 10) / 10),
+      maxMarks: 15,
+      originalText: input.part3.map((c) => `${c.memberName}: ${c.answer.trim() || '(Not answered)'}`).join('\n\n'),
+      improvedVersion: input.part3.map((c, i) => `${c.memberName}: ${p3Results[i].improvedFullAnswer || c.sampleAnswer}`).join('\n\n')
+    },
+    {
+      partLabel: 'Part 4A — Informal Email',
+      wordCount: p4aWords,
+      requiredLimit: `${input.part4A.minWords}–${input.part4A.maxWords} words`,
+      marksAwarded: Math.min(6, Math.round(p4aMarks * 10) / 10),
+      maxMarks: 6,
+      originalText: input.part4A.answer.trim() || '(Not answered)',
+      improvedVersion: p4aRes.improvedFullAnswer || input.part4A.sampleAnswer
+    },
+    {
+      partLabel: 'Part 4B — Formal Email',
+      wordCount: p4bWords,
+      requiredLimit: `${input.part4B.minWords}–${input.part4B.maxWords} words`,
+      marksAwarded: Math.min(9, Math.round(p4bMarks * 10) / 10),
+      maxMarks: 9,
+      originalText: input.part4B.answer.trim() || '(Not answered)',
+      improvedVersion: p4bRes.improvedFullAnswer || input.part4B.sampleAnswer
+    }
+  ];
+
+  const allSuggestions = Array.from(
+    new Set([
+      ...(p4bRes.improvementSuggestions || []),
+      ...(p4aRes.improvementSuggestions || []),
+      ...(p2Res.improvementSuggestions || [])
+    ])
+  ).slice(0, 5);
+
+  return {
+    overviewSummary:
+      totalMarks === 0
+        ? 'No valid writing responses were submitted across the tasks.'
+        : `Overall Writing performance scored ${totalMarks}/50 (${cefrGrade}) across Parts 1–4 based on ICAP ECS task fulfilment, grammar accuracy, vocabulary, coherence, and register compliance.`,
+    taskSummaries,
+    grammarSyntaxReview: `${p4bRes.grammarSyntaxReview || ''} ${p4aRes.grammarSyntaxReview || ''}`.trim(),
+    topicRelevanceReview: `${p4bRes.topicRelevanceReview || ''} ${p4aRes.topicRelevanceReview || ''}`.trim(),
+    weaknessByPart: {
+      part1: p1Results.every((r) => r.score >= 70)
+        ? 'Part 1 responses are concise and relevant.'
+        : 'Some Part 1 items are missing, off-topic, or exceed the brief word limit.',
+      part2:
+        (p2Res.weaknessAreas && p2Res.weaknessAreas[0]) ||
+        'Ensure Part 2 directly answers the prompt within 20–30 words with accurate grammar.',
+      part3: p3Results.every((r) => r.score >= 70)
+        ? 'Part 3 chat replies address the member questions clearly.'
+        : 'One or more Part 3 replies need fuller explanation within 30–40 words and clearer relevance.',
+      part4:
+        [...(p4aRes.weaknessAreas || []), ...(p4bRes.weaknessAreas || [])].slice(0, 2).join(' ') ||
+        'Maintain clear informal/formal register separation, no contractions in the formal email, and stay within word limits.'
+    },
+    suggestions:
+      allSuggestions.length > 0
+        ? allSuggestions
+        : [
+            'Address every prompt requirement directly before submitting.',
+            'Stay strictly within the recommended word limits for each part.',
+            'Avoid contractions in the formal email and include complete greeting and closing.'
+          ],
+    totalMarks,
+    maxMarks: 50,
+    cefrGrade,
+    usedAi: false
+  };
+}
+
+export async function evaluateFullExamWritingReport(
+  input: ExamWritingInput
+): Promise<FullExamWritingReport> {
+  const fallback = buildClientExamWritingReport(input);
+  if (fallback.totalMarks === 0) {
+    return fallback;
+  }
+
+  const systemPrompt = `You are a Senior ICAP ECS Writing Examiner.
+Evaluate the student's complete Writing paper (Parts 1, 2, 3, 4A Informal Email, 4B Formal Email) OVERALL.
+Do NOT perform sentence-by-sentence error detection.
+
+Rules:
+- Score strictly by ICAP ECS marking criteria: Part 1 (/10), Part 2 (/10), Part 3 (/15), Part 4A (/6), Part 4B (/9), Total (/50).
+- Do NOT inflate marks merely because word counts match. Gibberish, irrelevant, or incomplete answers must receive low marks.
+- Calibrate CEFR grade strictly ("A0" | "A1" | "A2" | "B1" | "B2" | "C1").
+- Generate Corrected & Improved Versions for Part 1, Part 2, Part 3, Part 4A, and Part 4B that preserve the student's original ideas/meaning, address the actual question, and follow the required word limit and formal/informal register (complete Subject, Greeting, Body, Closing for emails).
+
+Return ONLY valid JSON:
+{
+  "overviewSummary": "Brief overall assessment...",
+  "grammarSyntaxReview": "Overall grammar, vocabulary, sentence structure, spelling and punctuation review...",
+  "topicRelevanceReview": "Whether the student answered the actual questions and any missing/weak requirements...",
+  "weaknessByPart": {
+    "part1": "Part 1 feedback...",
+    "part2": "Part 2 feedback...",
+    "part3": "Part 3 feedback...",
+    "part4": "Part 4 feedback..."
+  },
+  "suggestions": ["Practical recommendation 1", "Practical recommendation 2"],
+  "partMarks": { "part1": 8, "part2": 7, "part3": 11, "part4A": 5, "part4B": 7 },
+  "cefrGrade": "B2",
+  "improvedVersions": {
+    "part1": "1. ...\\n2. ...",
+    "part2": "...",
+    "part3": "...",
+    "part4A": "Subject: ...\\n\\nHi ...",
+    "part4B": "Subject: ...\\n\\nDear ..."
+  }
+}`;
+
+  const userPrompt = `PART 1 (5 items, 1-5 words each):
+${input.part1.map((q, i) => `Q${i + 1}: ${q.prompt}\nStudent: ${q.answer || '(blank)'}`).join('\n')}
+
+PART 2 (${input.part2.minWords}-${input.part2.maxWords} words):
+Prompt: ${input.part2.prompt}
+Student: ${input.part2.answer || '(blank)'}
+
+PART 3 (30-40 words each):
+${input.part3.map((c) => `${c.memberName} (${c.prompt}):\nStudent: ${c.answer || '(blank)'}`).join('\n')}
+
+PART 4A Informal Email (${input.part4A.minWords}-${input.part4A.maxWords} words):
+Prompt: ${input.part4A.prompt}
+Student: ${input.part4A.answer || '(blank)'}
+
+PART 4B Formal Email (${input.part4B.minWords}-${input.part4B.maxWords} words):
+Prompt: ${input.part4B.prompt}
+Student: ${input.part4B.answer || '(blank)'}`;
+
+  try {
+    const ai = await callGeminiAPI<any>(systemPrompt, userPrompt, null);
+    if (!ai || !ai.overviewSummary) return fallback;
+
+    const pm = ai.partMarks || {};
+    // Cap AI marks by Stage-1 client ceiling + reasonable tolerance so gibberish/empty never gets inflated
+    const capMark = (aiVal: unknown, fbVal: number, max: number) => {
+      if (fbVal <= 0.5) return fbVal;
+      const n = typeof aiVal === 'number' ? aiVal : fbVal;
+      return Math.max(0, Math.min(max, Math.min(n, fbVal + 1.5)));
+    };
+
+    const m1 = capMark(pm.part1, fallback.taskSummaries[0].marksAwarded, 10);
+    const m2 = capMark(pm.part2, fallback.taskSummaries[1].marksAwarded, 10);
+    const m3 = capMark(pm.part3, fallback.taskSummaries[2].marksAwarded, 15);
+    const m4a = capMark(pm.part4A, fallback.taskSummaries[3].marksAwarded, 6);
+    const m4b = capMark(pm.part4B, fallback.taskSummaries[4].marksAwarded, 9);
+    const totalMarks = Math.min(50, Math.round(m1 + m2 + m3 + m4a + m4b));
+    const cefrGrade = scoreToCefrGrade(Math.round((totalMarks / 50) * 100));
+
+    const iv = ai.improvedVersions || {};
+    const updatedSummaries = fallback.taskSummaries.map((ts, idx) => {
+      const mark = [m1, m2, m3, m4a, m4b][idx];
+      const aiImproved = [iv.part1, iv.part2, iv.part3, iv.part4A, iv.part4B][idx];
+      return {
+        ...ts,
+        marksAwarded: Math.round(mark * 10) / 10,
+        improvedVersion: typeof aiImproved === 'string' && aiImproved.trim() ? aiImproved : ts.improvedVersion
+      };
+    });
+
+    return {
+      overviewSummary: ai.overviewSummary || fallback.overviewSummary,
+      taskSummaries: updatedSummaries,
+      grammarSyntaxReview: ai.grammarSyntaxReview || fallback.grammarSyntaxReview,
+      topicRelevanceReview: ai.topicRelevanceReview || fallback.topicRelevanceReview,
+      weaknessByPart: {
+        part1: ai.weaknessByPart?.part1 || fallback.weaknessByPart.part1,
+        part2: ai.weaknessByPart?.part2 || fallback.weaknessByPart.part2,
+        part3: ai.weaknessByPart?.part3 || fallback.weaknessByPart.part3,
+        part4: ai.weaknessByPart?.part4 || fallback.weaknessByPart.part4
+      },
+      suggestions:
+        Array.isArray(ai.suggestions) && ai.suggestions.length > 0
+          ? ai.suggestions
+          : fallback.suggestions,
+      totalMarks,
+      maxMarks: 50,
+      cefrGrade,
+      usedAi: true
+    };
+  } catch {
+    return fallback;
+  }
 }
