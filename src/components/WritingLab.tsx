@@ -132,7 +132,7 @@ export const WritingLab: React.FC<WritingLabProps> = ({ onBackToMain }) => {
   };
 
   const handleAnalyzeWriting = async () => {
-    if (!studentText.trim()) return;
+    if (!studentText.trim() || isAnalyzing) return;
     setIsAnalyzing(true);
     setAnalysisError(null);
 

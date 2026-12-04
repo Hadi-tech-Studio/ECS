@@ -245,8 +245,14 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
   const [writingEvalError, setWritingEvalError] = useState<string | null>(null);
   const [writingRetryNonce, setWritingRetryNonce] = useState<number>(0);
 
+  const lastEvalKeyRef = React.useRef<string>('');
+
   useEffect(() => {
     if (!writingInput || (mode !== 'writing' && mode !== 'full')) return;
+    const evalKey = `${mode}:${writingRetryNonce}:${JSON.stringify(writingInput)}`;
+    if (lastEvalKeyRef.current === evalKey) return;
+    lastEvalKeyRef.current = evalKey;
+
     let cancelled = false;
     setIsEvaluatingWriting(true);
     setWritingEvalError(null);
@@ -256,6 +262,7 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
       })
       .catch((err) => {
         if (!cancelled) {
+          lastEvalKeyRef.current = '';
           setWritingEvalError(
             err instanceof Error && err.message
               ? err.message

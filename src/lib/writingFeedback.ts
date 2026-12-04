@@ -26,7 +26,8 @@ export interface WritingMistake {
   original: string; // The exact snippet with error (what is wrong)
   replacement: string; // Corrected replacement snippet (corrected version)
   type: WritingMistakeType;
-  explanation: string; // Brief reason why it is wrong and what rule applies
+  categoryLabel?: string; // Specific category e.g. "Grammar – Subject-Verb Agreement"
+  explanation: string; // Brief rule-specific reason why it is wrong
   urduExplanation?: string;
   startIndex: number;
   endIndex: number;
@@ -85,7 +86,9 @@ export interface WritingFeedbackResult {
   cohesionOrganizationReview?: string;
   topicRelevanceReview?: string;
   weaknessAreas?: string[];
+  strengths?: string[];
   improvementSuggestions?: string[];
+  verificationPassed?: boolean;
   usedAiFallback?: boolean;
   summaryFeedback: string;
   urduSummary?: string;
@@ -2250,7 +2253,13 @@ Perform a deep, criterion-based assessment of the student's submitted response a
    - cohesionOrganizationReview: Dedicated coherence, linking & organization assessment.
    - weaknessAreas: Array of 2-5 main recurring weaknesses with short quoted examples from the student's response.
    - improvementSuggestions: Array of 2-5 specific, actionable recommendations.
-   - mistakes: Array of genuine errors ONLY (empty array [] if error-free; NEVER invent errors in correct sentences or flag acceptable English expressions). Each item: { "original": "exact wrong snippet", "replacement": "corrected snippet", "type": "grammar"|"spelling"|"punctuation"|"capitalization"|"word_choice"|"sentence_structure"|"clarity"|"tone"|"formatting"|"subject_verb_agreement", "explanation": "brief rule explanation" }.
+   - mistakes: Array of genuine errors ONLY (empty array [] if error-free; NEVER invent errors in correct sentences or flag acceptable English expressions, and NEVER duplicate the same mistake). Each item MUST include:
+     * "original": exact wrong snippet from student text
+     * "replacement": corrected snippet
+     * "type": "grammar"|"spelling"|"punctuation"|"capitalization"|"word_choice"|"sentence_structure"|"clarity"|"tone"|"formatting"|"subject_verb_agreement"
+     * "category": specific label such as "Grammar – Subject-Verb Agreement", "Grammar – Tense", "Grammar – Articles", "Grammar – Prepositions", "Spelling – Typo", "Punctuation – Comma/Capitalization", "Vocabulary – Collocation", "Tone & Register"
+     * "explanation": specific grammatical/linguistic rule explaining WHY it is wrong (e.g. "With the third-person singular subject 'She', the present simple verb requires -s."). NEVER write generic text like "Grammar is incorrect".
+   - strengths: Array of 2-4 specific things the student did well (accurate structures, clear ideas, good register, etc.).
 
 5. TWO SEPARATE REWRITTEN VERSIONS (never change the original task or invent unrelated content):
    - correctedVersion (Version A): Preserve the student's original meaning and sentence structure as closely as possible while correcting ALL genuine grammar, spelling, punctuation, article, preposition, and register mistakes.
@@ -2265,13 +2274,15 @@ CRITICAL: Return ONLY valid JSON matching this schema:
   "topicRelevanceReview": "...",
   "cohesionOrganizationReview": "...",
   "weaknessAreas": ["Weakness with short quote example..."],
+  "strengths": ["Specific strength observed in student's writing..."],
   "improvementSuggestions": ["Specific recommendation..."],
   "mistakes": [
     {
       "original": "exact wrong snippet",
       "replacement": "corrected snippet",
-      "type": "grammar",
-      "explanation": "brief explanation"
+      "type": "subject_verb_agreement",
+      "category": "Grammar – Subject-Verb Agreement",
+      "explanation": "Specific rule explanation..."
     }
   ],
   "correctedVersion": "Version A preserving student meaning & structure with all errors fixed...",
@@ -2383,26 +2394,76 @@ ${text}
 
   const rawAiMistakes = Array.isArray(aiResponse.mistakes) ? aiResponse.mistakes : [];
   const mappedMistakes: WritingMistake[] = [];
-  rawAiMistakes.forEach((m: any, idx: number) => {
+  const seenMistakes = new Set<string>();
+  rawAiMistakes.forEach((m: any) => {
     const orig = typeof m?.original === 'string' ? m.original.trim() : '';
     const rep = typeof m?.replacement === 'string' ? m.replacement.trim() : '';
     if (!orig || !rep || orig.toLowerCase() === rep.toLowerCase()) return;
+    const dedupeKey = `${orig.toLowerCase()}::${rep.toLowerCase()}`;
+    if (seenMistakes.has(dedupeKey)) return;
+    seenMistakes.add(dedupeKey);
     const startIdx = text.indexOf(orig);
     mappedMistakes.push({
-      id: `ai-m-${idx + 1}`,
+      id: `ai-m-${mappedMistakes.length + 1}`,
       original: orig,
       replacement: rep,
       type: (m?.type as WritingMistakeType) || 'grammar',
-      explanation: typeof m?.explanation === 'string' && m.explanation.trim() ? m.explanation.trim() : `Replace "${orig}" with "${rep}".`,
+      categoryLabel: typeof m?.category === 'string' && m.category.trim() ? m.category.trim() : undefined,
+      explanation:
+        typeof m?.explanation === 'string' && m.explanation.trim()
+          ? m.explanation.trim()
+          : `Replace "${orig}" with "${rep}".`,
       startIndex: startIdx >= 0 ? startIdx : 0,
       endIndex: startIdx >= 0 ? startIdx + orig.length : orig.length
     });
   });
 
+  // Stage 3 — Independent Verification & Repair of Corrected Version
+  let finalCorrectedVersion = correctedVer || improvedAnswer.trim();
+  let verificationPassed = true;
+  if (finalCorrectedVersion && finalCorrectedVersion.trim().length > 0) {
+    try {
+      const verifySysPrompt = `You are an independent English Proofreading Verifier.
+Inspect the candidate "Corrected Version" against the student's original meaning, target register (${targetRegister}), and required word range.
+Verify:
+1. All identified mistakes from the student's draft are completely fixed.
+2. No new grammar, spelling, punctuation, article, preposition, or subject-verb agreement mistakes were introduced.
+3. Original meaning and task requirements are preserved.
+Return ONLY valid JSON: { "isErrorFree": true | false, "repairedCorrectedVersion": "only if fixes are needed, otherwise empty string" }`;
+      const verifyUserPrompt = `Task: ${scenarioContext?.prompt || 'Business & Exam Writing'}
+Identified Mistakes to Verify Fixed: ${mappedMistakes.map((m) => `"${m.original}" -> "${m.replacement}"`).join('; ') || 'None'}
+Candidate Corrected Version:
+"""
+${finalCorrectedVersion}
+"""`;
+      const verRes = await callGeminiStrict<{ isErrorFree?: boolean; repairedCorrectedVersion?: string }>(
+        verifySysPrompt,
+        verifyUserPrompt,
+        'gemini-3.1-flash-lite'
+      );
+      if (verRes && verRes.isErrorFree === false && typeof verRes.repairedCorrectedVersion === 'string' && verRes.repairedCorrectedVersion.trim()) {
+        finalCorrectedVersion = verRes.repairedCorrectedVersion.trim();
+      }
+      verificationPassed = true;
+    } catch {
+      // Deterministic safety repair if verification call hits transient network issue
+      for (const m of mappedMistakes) {
+        if (m.original.length >= 3 && finalCorrectedVersion.includes(m.original)) {
+          finalCorrectedVersion = finalCorrectedVersion.split(m.original).join(m.replacement);
+        }
+      }
+      verificationPassed = false;
+    }
+  }
+
+  const aiStrengths = Array.isArray(aiResponse.strengths)
+    ? aiResponse.strengths.filter((s: unknown) => typeof s === 'string' && s.trim())
+    : [];
+
   return {
     originalText: text,
     mistakes: mappedMistakes,
-    correctedVersion: correctedVer || improvedAnswer.trim(),
+    correctedVersion: finalCorrectedVersion,
     improvedFullAnswer: improvedAnswer.trim(),
     benchmarkModelAnswer: scenarioContext?.sampleAnswer,
     benchmarkComparisonNotes: aiResponse.benchmarkComparisonNotes || '',
@@ -2428,7 +2489,9 @@ ${text}
     cohesionOrganizationReview: aiResponse.cohesionOrganizationReview || '',
     topicRelevanceReview: aiResponse.topicRelevanceReview || '',
     weaknessAreas: mergedWeaknesses,
+    strengths: aiStrengths,
     improvementSuggestions: aiSuggestions,
+    verificationPassed,
     usedAiFallback: false,
     summaryFeedback: aiResponse.summaryFeedback || aiResponse.summary || '',
     urduSummary: aiResponse.urduSummary || aiResponse.urduExplanation || ''
