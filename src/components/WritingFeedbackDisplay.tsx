@@ -113,6 +113,12 @@ export const WritingFeedbackDisplay: React.FC<WritingFeedbackDisplayProps> = ({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            {typeof feedback.taskMarksAwarded === 'number' && typeof feedback.taskMaxMarks === 'number' && (
+              <div className={`px-4 py-2 rounded-xl border text-center ${subBg}`}>
+                <div className={`text-[10px] font-bold uppercase tracking-wider ${mutedText}`}>Task Marks</div>
+                <div className="text-xl font-extrabold">{feedback.taskMarksAwarded}/{feedback.taskMaxMarks}</div>
+              </div>
+            )}
             <div className={`px-4 py-2 rounded-xl border text-center ${subBg}`}>
               <div className={`text-[10px] font-bold uppercase tracking-wider ${mutedText}`}>Final Score</div>
               <div className="text-xl font-extrabold">{feedback.score}/100</div>
@@ -141,14 +147,30 @@ export const WritingFeedbackDisplay: React.FC<WritingFeedbackDisplayProps> = ({
         </div>
 
         {/* Criterion-Based Rubric Breakdown */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          {rubricItems.map((item) => (
-            <div key={item.label} className={`rounded-xl border p-3 ${subBg}`}>
-              <div className={`text-[11px] font-semibold leading-tight ${mutedText}`}>{item.label}</div>
-              <div className="text-base font-extrabold mt-1">{item.value}/100</div>
-            </div>
-          ))}
-        </div>
+        {feedback.criterionBreakdown && feedback.criterionBreakdown.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {feedback.criterionBreakdown.map((item) => (
+              <div key={item.key} className={`rounded-xl border p-3.5 space-y-1 ${subBg}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-xs font-bold ${mutedText}`}>{item.label}</span>
+                  <span className="text-sm font-extrabold">
+                    {item.awardedMarks}/{item.maxMarks}
+                  </span>
+                </div>
+                <p className={`text-xs leading-relaxed ${mutedText}`}>{item.reason}</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {rubricItems.map((item) => (
+              <div key={item.label} className={`rounded-xl border p-3 ${subBg}`}>
+                <div className={`text-[11px] font-semibold leading-tight ${mutedText}`}>{item.label}</div>
+                <div className="text-base font-extrabold mt-1">{item.value}/100</div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Brief Overall Performance Summary */}
         <div className={`rounded-xl border p-4 text-sm leading-relaxed ${subBg}`}>

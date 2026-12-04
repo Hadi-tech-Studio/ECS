@@ -34,6 +34,27 @@ export interface WritingMistake {
 
 export type CefrGrade = 'A0' | 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
 
+export type WritingTaskType = 'part1' | 'part2' | 'part3' | 'part4A' | 'part4B' | 'general';
+
+export const TASK_MAX_MARKS: Record<WritingTaskType, number> = {
+  part1: 10,
+  part2: 10,
+  part3: 15,
+  part4A: 6,
+  part4B: 9,
+  general: 100
+};
+
+export interface CriterionBreakdownItem {
+  key: 'taskAchievement' | 'grammar' | 'vocabulary' | 'cohesion' | 'mechanics' | 'toneFormat';
+  label: string;
+  weight: number;
+  percentage: number;
+  awardedMarks: number;
+  maxMarks: number;
+  reason: string;
+}
+
 export interface WritingFeedbackResult {
   originalText: string;
   mistakes: WritingMistake[];
@@ -42,6 +63,9 @@ export interface WritingFeedbackResult {
   benchmarkModelAnswer?: string;
   benchmarkComparisonNotes?: string;
   score: number; // 0-100
+  taskMarksAwarded?: number;
+  taskMaxMarks?: number;
+  criterionBreakdown?: CriterionBreakdownItem[];
   cefrGrade?: CefrGrade;
   bandRating: string;
   toneRegister: 'Formal' | 'Informal' | 'Mixed';
@@ -74,6 +98,103 @@ export function scoreToCefrGrade(score: number): CefrGrade {
   if (score < 72) return 'B1';
   if (score < 88) return 'B2';
   return 'C1';
+}
+
+export function computeRubricMarks(
+  taskType: WritingTaskType,
+  scores: {
+    taskAchievement: number;
+    grammar: number;
+    vocabulary: number;
+    cohesion: number;
+    mechanics: number;
+    toneFormat: number;
+  },
+  reasons: Partial<Record<'taskAchievement' | 'grammar' | 'vocabulary' | 'cohesion' | 'mechanics' | 'toneFormat', string>>,
+  stage1MaxAllowed: number,
+  aiCefr?: CefrGrade
+): {
+  percentage: number;
+  taskMarksAwarded: number;
+  taskMaxMarks: number;
+  cefrGrade: CefrGrade;
+  criterionBreakdown: CriterionBreakdownItem[];
+} {
+  const taskMaxMarks = TASK_MAX_MARKS[taskType] ?? 100;
+  const defs: Array<{ key: CriterionBreakdownItem['key']; label: string; weight: number }> = [
+    { key: 'taskAchievement', label: 'Task Achievement & Relevance', weight: 0.25 },
+    { key: 'grammar', label: 'Grammar & Sentence Structure', weight: 0.25 },
+    { key: 'vocabulary', label: 'Vocabulary Range & Accuracy', weight: 0.15 },
+    { key: 'cohesion', label: 'Coherence & Organization', weight: 0.15 },
+    { key: 'mechanics', label: 'Spelling & Punctuation', weight: 0.1 },
+    { key: 'toneFormat', label: 'Tone & Format', weight: 0.1 }
+  ];
+
+  // Apply Stage-1 hard cap proportionally if response is gibberish, repetitive, or severely short/long
+  const capFactor = stage1MaxAllowed < 100 ? stage1MaxAllowed / 100 : 1;
+
+  const criterionBreakdown: CriterionBreakdownItem[] = defs.map((d) => {
+    const rawPct = Math.max(0, Math.min(100, Math.round(scores[d.key])));
+    const effectivePct = stage1MaxAllowed <= 15 ? Math.min(rawPct, stage1MaxAllowed) : rawPct;
+    const maxMarks = Number((taskMaxMarks * d.weight).toFixed(2));
+    const awardedMarks = Number(((effectivePct / 100) * maxMarks).toFixed(2));
+    return {
+      key: d.key,
+      label: d.label,
+      weight: d.weight,
+      percentage: effectivePct,
+      awardedMarks,
+      maxMarks,
+      reason: reasons[d.key] || `${d.label}: ${effectivePct}/100.`
+    };
+  });
+
+  // Ensure exact sum invariant across criterion breakdown
+  let sumAwarded = Number(
+    criterionBreakdown.reduce((acc, item) => acc + item.awardedMarks, 0).toFixed(2)
+  );
+  let percentage = Math.round((sumAwarded / taskMaxMarks) * 100);
+
+  // Enforce CEFR & rubric integrity guardrails
+  if (scores.taskAchievement < 30) {
+    percentage = Math.min(percentage, 22);
+  }
+  if (scores.grammar < 55 || scores.mechanics < 50) {
+    percentage = Math.min(percentage, 64);
+  }
+  if (scores.grammar < 40 || scores.mechanics < 35) {
+    percentage = Math.min(percentage, 48);
+  }
+  percentage = Math.max(0, Math.min(percentage, Math.round(100 * capFactor)));
+
+  const targetTotalMarks = Number(((percentage / 100) * taskMaxMarks).toFixed(2));
+  if (sumAwarded > targetTotalMarks && sumAwarded > 0) {
+    const scale = targetTotalMarks / sumAwarded;
+    criterionBreakdown.forEach((item) => {
+      item.awardedMarks = Number((item.awardedMarks * scale).toFixed(2));
+    });
+    sumAwarded = Number(
+      criterionBreakdown.reduce((acc, item) => acc + item.awardedMarks, 0).toFixed(2)
+    );
+  }
+
+  // Calibrate CEFR against both rubric descriptors and guardrails
+  let cefrGrade = scoreToCefrGrade(percentage);
+  if (aiCefr && ['A0', 'A1', 'A2', 'B1', 'B2', 'C1'].includes(aiCefr)) {
+    const order: CefrGrade[] = ['A0', 'A1', 'A2', 'B1', 'B2', 'C1'];
+    const aiIdx = order.indexOf(aiCefr);
+    const maxAllowedIdx = order.indexOf(cefrGrade);
+    // Never allow AI to award a higher CEFR than the accuracy/task guardrails permit
+    cefrGrade = order[Math.min(aiIdx, maxAllowedIdx)];
+  }
+
+  return {
+    percentage,
+    taskMarksAwarded: sumAwarded,
+    taskMaxMarks,
+    cefrGrade,
+    criterionBreakdown
+  };
 }
 
 // Extensive dictionary of common spelling mistakes (word -> correct)
@@ -2152,6 +2273,14 @@ CRITICAL: Return ONLY valid JSON matching this schema:
   "cohesionScore": 75,
   "mechanicsScore": 72,
   "toneFormatScore": 80,
+  "criterionReasons": {
+    "taskAchievement": "Why marks were awarded/deducted for task achievement...",
+    "grammar": "Why marks were awarded/deducted for grammar...",
+    "vocabulary": "Why marks were awarded/deducted for vocabulary...",
+    "cohesion": "Why marks were awarded/deducted for coherence...",
+    "mechanics": "Why marks were awarded/deducted for spelling/punctuation...",
+    "toneFormat": "Why marks were awarded/deducted for tone/format..."
+  },
   "toneRegister": "Formal",
   "cefrGrade": "B2",
   "urduSummary": "مختصر اردو خلاصہ"
@@ -2159,9 +2288,10 @@ CRITICAL: Return ONLY valid JSON matching this schema:
 
   const userPrompt = `Context/Prompt: "${scenarioContext?.title || ''} - ${scenarioContext?.prompt || 'Business & Exam Writing'}"
 Context Notice: "${scenarioContext?.contextNotice || 'N/A'}"
-Task Type: ${taskType}
+Task Type: ${taskType} (Task Max Marks: ${TASK_MAX_MARKS[taskType] ?? 100})
 Target Register: ${targetRegister}
 Required Word Range: ${scenarioContext?.customRange ? `${scenarioContext.customRange.min}-${scenarioContext.customRange.max} words` : 'Follow ICAP ECS task limits'}
+Rule: Do NOT deduct twice for the same underlying mistake across multiple criteria without justification.
 Suggested Benchmark Model Answer (for topic reference only):
 """
 ${scenarioContext?.sampleAnswer || 'N/A'}
@@ -2171,7 +2301,7 @@ Student Submitted Text (${stage1.wordCount} words):
 ${text}
 """`;
 
-  const aiResponse = await callGeminiStrict<any>(systemPrompt, userPrompt, 'gemini-3.8-flash');
+  const aiResponse = await callGeminiStrict<any>(systemPrompt, userPrompt, 'gemini-3.1-flash-lite');
 
   const correctedVer = typeof aiResponse?.correctedVersion === 'string' ? aiResponse.correctedVersion.trim() : '';
   const improvedAnswer =
@@ -2199,32 +2329,31 @@ ${text}
     throw new Error('AI Examiner returned an incomplete evaluation response. Please retry.');
   }
 
-  // Transparent weighted rubric calculation:
-  // Task Achievement (25%), Grammar (25%), Vocabulary (15%), Coherence (15%), Mechanics (10%), Tone/Format (10%)
-  let computedScore = Math.round(
-    taskScore * 0.25 +
-      gramScore * 0.25 +
-      vocabScore * 0.15 +
-      cohScore * 0.15 +
-      mechScore * 0.1 +
-      toneScore * 0.1
+  const reasons = aiResponse.criterionReasons || {};
+  const rubric = computeRubricMarks(
+    taskType,
+    {
+      taskAchievement: taskScore,
+      grammar: gramScore,
+      vocabulary: vocabScore,
+      cohesion: cohScore,
+      mechanics: mechScore,
+      toneFormat: toneScore
+    },
+    {
+      taskAchievement: typeof reasons.taskAchievement === 'string' ? reasons.taskAchievement : undefined,
+      grammar: typeof reasons.grammar === 'string' ? reasons.grammar : undefined,
+      vocabulary: typeof reasons.vocabulary === 'string' ? reasons.vocabulary : undefined,
+      cohesion: typeof reasons.cohesion === 'string' ? reasons.cohesion : undefined,
+      mechanics: typeof reasons.mechanics === 'string' ? reasons.mechanics : undefined,
+      toneFormat: typeof reasons.toneFormat === 'string' ? reasons.toneFormat : undefined
+    },
+    stage1.maxAllowedScore,
+    aiResponse.cefrGrade
   );
 
-  // Enforce CEFR & rubric integrity guardrails:
-  // 1. Off-topic / task failure cannot receive high marks
-  if (taskScore < 30) {
-    computedScore = Math.min(computedScore, 22);
-  }
-  // 2. Frequent basic grammar or spelling errors cannot receive B2/C1 (>= 72)
-  if (gramScore < 55 || mechScore < 50) {
-    computedScore = Math.min(computedScore, 64);
-  }
-  if (gramScore < 40 || mechScore < 35) {
-    computedScore = Math.min(computedScore, 48);
-  }
-
-  const parsedScore = Math.max(0, Math.min(computedScore, stage1.maxAllowedScore));
-  const calibratedCefr = scoreToCefrGrade(parsedScore);
+  const parsedScore = rubric.percentage;
+  const calibratedCefr = rubric.cefrGrade;
 
   let resolvedBand = 'Estimated B2 (Upper-Intermediate)';
   if (parsedScore < 10) resolvedBand = 'A0 / Invalid';
@@ -2251,6 +2380,9 @@ ${text}
     benchmarkModelAnswer: scenarioContext?.sampleAnswer,
     benchmarkComparisonNotes: aiResponse.benchmarkComparisonNotes || '',
     score: parsedScore,
+    taskMarksAwarded: rubric.taskMarksAwarded,
+    taskMaxMarks: rubric.taskMaxMarks,
+    criterionBreakdown: rubric.criterionBreakdown,
     cefrGrade: calibratedCefr,
     bandRating: resolvedBand,
     toneRegister: aiResponse.toneRegister || (targetRegister === 'informal' ? 'Informal' : 'Formal'),

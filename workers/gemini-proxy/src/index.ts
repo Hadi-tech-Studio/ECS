@@ -4,9 +4,9 @@ export interface Env {
   GEMINI_MODEL?: string;
 }
 
-const DEFAULT_MODEL = 'gemini-3.8-flash';
-const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
-const REQUEST_TIMEOUT_MS = 18000;
+const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
+const FALLBACK_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-flash-latest'];
+const REQUEST_TIMEOUT_MS = 12000;
 
 function getAllowedOrigin(request: Request, env: Env): string {
   const origin = request.headers.get('Origin') || '';
