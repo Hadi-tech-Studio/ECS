@@ -242,14 +242,26 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
 
   const [aiWritingReport, setAiWritingReport] = useState<FullExamWritingReport | null>(null);
   const [isEvaluatingWriting, setIsEvaluatingWriting] = useState<boolean>(false);
+  const [writingEvalError, setWritingEvalError] = useState<string | null>(null);
+  const [writingRetryNonce, setWritingRetryNonce] = useState<number>(0);
 
   useEffect(() => {
     if (!writingInput || (mode !== 'writing' && mode !== 'full')) return;
     let cancelled = false;
     setIsEvaluatingWriting(true);
-    evaluateFullExamWritingReport(writingInput)
+    setWritingEvalError(null);
+    evaluateFullExamWritingReport(writingInput, mode === 'full' ? 'full' : 'exam')
       .then((res) => {
         if (!cancelled) setAiWritingReport(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setWritingEvalError(
+            err instanceof Error && err.message
+              ? err.message
+              : 'Unable to complete AI Writing evaluation. Please retry.'
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setIsEvaluatingWriting(false);
@@ -257,9 +269,18 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [writingInput, mode]);
+  }, [writingInput, mode, writingRetryNonce]);
 
-  const activeWritingReport = aiWritingReport || initialWritingReport;
+  const allWritingBlank =
+    writingTest !== undefined &&
+    writingTest.part1.questions.every((q) => countWords(writingPart1Answers[q.id] || '') === 0) &&
+    countWords(writingPart2Answer) === 0 &&
+    writingTest.part3.memberChats.every((c) => countWords(writingPart3Answers[c.id] || '') === 0) &&
+    countWords(writingPart4AAnswer) === 0 &&
+    countWords(writingPart4BAnswer) === 0;
+
+  const activeWritingReport =
+    aiWritingReport || (allWritingBlank ? initialWritingReport : null);
   const writingScore50 = activeWritingReport ? activeWritingReport.totalMarks : 0;
   let writingTasksCompleted = 0;
   const writingTotalTasks = 11; // 5 (P1) + 1 (P2) + 3 (P3) + 2 (P4)
@@ -729,6 +750,29 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
               </div>
             )}
 
+            {(mode === 'writing' || mode === 'full') && writingTest && isEvaluatingWriting && !activeWritingReport && (
+              <div className="rounded-2xl border border-blue-500/30 bg-blue-50/70 dark:bg-blue-950/30 p-6 text-sm font-semibold text-blue-700 dark:text-blue-300">
+                AI Examiner is evaluating your Writing responses across Parts 1–4...
+              </div>
+            )}
+
+            {(mode === 'writing' || mode === 'full') && writingTest && writingEvalError && !activeWritingReport && (
+              <div className="rounded-2xl border border-red-500/40 bg-red-50 dark:bg-red-950/30 p-6 space-y-3">
+                <div className="text-sm font-bold text-red-700 dark:text-red-300">
+                  AI Writing Evaluation Unavailable
+                </div>
+                <p className="text-xs sm:text-sm text-red-600 dark:text-red-400">{writingEvalError}</p>
+                <button
+                  type="button"
+                  onClick={() => setWritingRetryNonce((n) => n + 1)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Retry AI Evaluation</span>
+                </button>
+              </div>
+            )}
+
             {(mode === 'writing' || mode === 'full') && writingTest && activeWritingReport && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
@@ -856,20 +900,44 @@ export const ExamResultsView: React.FC<ExamResultsViewProps> = ({
                           {ts.wordCount} words • {ts.marksAwarded}/{ts.maxMarks} marks
                         </span>
                       </div>
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs sm:text-sm">
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs sm:text-sm">
                         <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
                           <div className="text-[11px] font-bold uppercase text-slate-500 mb-1">
                             Your Original Response
                           </div>
                           <p className="whitespace-pre-line text-slate-700 dark:text-slate-300">{ts.originalText}</p>
                         </div>
+                        <div className="p-3.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/20 border border-blue-500/30">
+                          <div className="text-[11px] font-bold uppercase text-blue-600 dark:text-blue-400 mb-1">
+                            A. Corrected Version
+                          </div>
+                          <p className="whitespace-pre-line text-slate-800 dark:text-slate-200">
+                            {ts.correctedVersion || ts.improvedVersion}
+                          </p>
+                        </div>
                         <div className="p-3.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-500/30">
                           <div className="text-[11px] font-bold uppercase text-emerald-600 dark:text-emerald-400 mb-1">
-                            Corrected &amp; Improved Version
+                            B. Improved Version
                           </div>
                           <p className="whitespace-pre-line text-slate-800 dark:text-slate-200">{ts.improvedVersion}</p>
                         </div>
                       </div>
+                      {ts.mistakes && ts.mistakes.length > 0 && (
+                        <div className="pt-2 space-y-1.5">
+                          <div className="text-[11px] font-bold uppercase text-rose-500">
+                            Mistakes Detected ({ts.mistakes.length})
+                          </div>
+                          <div className="space-y-1 text-xs">
+                            {ts.mistakes.map((m, mIdx) => (
+                              <div key={mIdx} className="p-2 rounded bg-rose-50/50 dark:bg-rose-950/20 border border-rose-500/20">
+                                <span className="line-through text-rose-500">{m.original}</span> →{' '}
+                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{m.replacement}</span>
+                                {m.explanation ? <span className="text-slate-500 dark:text-slate-400"> — {m.explanation}</span> : null}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

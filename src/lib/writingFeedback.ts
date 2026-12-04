@@ -2250,6 +2250,7 @@ Perform a deep, criterion-based assessment of the student's submitted response a
    - cohesionOrganizationReview: Dedicated coherence, linking & organization assessment.
    - weaknessAreas: Array of 2-5 main recurring weaknesses with short quoted examples from the student's response.
    - improvementSuggestions: Array of 2-5 specific, actionable recommendations.
+   - mistakes: Array of genuine errors ONLY (empty array [] if error-free; NEVER invent errors in correct sentences or flag acceptable English expressions). Each item: { "original": "exact wrong snippet", "replacement": "corrected snippet", "type": "grammar"|"spelling"|"punctuation"|"capitalization"|"word_choice"|"sentence_structure"|"clarity"|"tone"|"formatting"|"subject_verb_agreement", "explanation": "brief rule explanation" }.
 
 5. TWO SEPARATE REWRITTEN VERSIONS (never change the original task or invent unrelated content):
    - correctedVersion (Version A): Preserve the student's original meaning and sentence structure as closely as possible while correcting ALL genuine grammar, spelling, punctuation, article, preposition, and register mistakes.
@@ -2265,6 +2266,14 @@ CRITICAL: Return ONLY valid JSON matching this schema:
   "cohesionOrganizationReview": "...",
   "weaknessAreas": ["Weakness with short quote example..."],
   "improvementSuggestions": ["Specific recommendation..."],
+  "mistakes": [
+    {
+      "original": "exact wrong snippet",
+      "replacement": "corrected snippet",
+      "type": "grammar",
+      "explanation": "brief explanation"
+    }
+  ],
   "correctedVersion": "Version A preserving student meaning & structure with all errors fixed...",
   "improvedFullAnswer": "Version B natural, polished rewrite within required word limit and tone...",
   "taskAchievementScore": 78,
@@ -2372,9 +2381,27 @@ ${text}
     ? aiResponse.improvementSuggestions.filter((s: unknown) => typeof s === 'string' && s.trim())
     : stage1.suggestions;
 
+  const rawAiMistakes = Array.isArray(aiResponse.mistakes) ? aiResponse.mistakes : [];
+  const mappedMistakes: WritingMistake[] = [];
+  rawAiMistakes.forEach((m: any, idx: number) => {
+    const orig = typeof m?.original === 'string' ? m.original.trim() : '';
+    const rep = typeof m?.replacement === 'string' ? m.replacement.trim() : '';
+    if (!orig || !rep || orig.toLowerCase() === rep.toLowerCase()) return;
+    const startIdx = text.indexOf(orig);
+    mappedMistakes.push({
+      id: `ai-m-${idx + 1}`,
+      original: orig,
+      replacement: rep,
+      type: (m?.type as WritingMistakeType) || 'grammar',
+      explanation: typeof m?.explanation === 'string' && m.explanation.trim() ? m.explanation.trim() : `Replace "${orig}" with "${rep}".`,
+      startIndex: startIdx >= 0 ? startIdx : 0,
+      endIndex: startIdx >= 0 ? startIdx + orig.length : orig.length
+    });
+  });
+
   return {
     originalText: text,
-    mistakes: [],
+    mistakes: mappedMistakes,
     correctedVersion: correctedVer || improvedAnswer.trim(),
     improvedFullAnswer: improvedAnswer.trim(),
     benchmarkModelAnswer: scenarioContext?.sampleAnswer,
@@ -2465,7 +2492,9 @@ export interface ExamPartTaskSummary {
   marksAwarded: number;
   maxMarks: number;
   originalText: string;
+  correctedVersion?: string;
   improvedVersion: string;
+  mistakes?: Array<{ original: string; replacement: string; explanation: string }>;
 }
 
 export interface FullExamWritingReport {
@@ -2652,22 +2681,49 @@ export function buildClientExamWritingReport(input: ExamWritingInput): FullExamW
 }
 
 export async function evaluateFullExamWritingReport(
-  input: ExamWritingInput
+  input: ExamWritingInput,
+  contextMode: 'exam' | 'full' = 'exam'
 ): Promise<FullExamWritingReport> {
+  const totalWords =
+    input.part1.reduce((acc, q) => acc + countWordsSimple(q.answer), 0) +
+    countWordsSimple(input.part2.answer) +
+    input.part3.reduce((acc, c) => acc + countWordsSimple(c.answer), 0) +
+    countWordsSimple(input.part4A.answer) +
+    countWordsSimple(input.part4B.answer);
+
   const fallback = buildClientExamWritingReport(input);
-  if (fallback.totalMarks === 0) {
-    return fallback;
+  if (totalWords === 0) {
+    return { ...fallback, totalMarks: 0, cefrGrade: 'A0', usedAi: false };
   }
 
-  const systemPrompt = `You are a Senior ICAP ECS Writing Examiner.
-Evaluate the student's complete Writing paper (Parts 1, 2, 3, 4A Informal Email, 4B Formal Email) OVERALL.
-Do NOT perform sentence-by-sentence error detection.
+  // Deterministic check per part for blank or gibberish inputs
+  const p1Stage = input.part1.map((q) => validateWritingStage1(q.answer, q.prompt, 'informal', q.sampleAnswer, 'part1'));
+  const p2Stage = validateWritingStage1(input.part2.answer, input.part2.prompt, 'formal', input.part2.sampleAnswer, 'part2');
+  const p3Stage = input.part3.map((c) => validateWritingStage1(c.answer, c.prompt, 'informal', c.sampleAnswer, 'part3'));
+  const p4aStage = validateWritingStage1(input.part4A.answer, input.part4A.prompt, 'informal', input.part4A.sampleAnswer, 'part4A');
+  const p4bStage = validateWritingStage1(input.part4B.answer, input.part4B.prompt, 'formal', input.part4B.sampleAnswer, 'part4B');
 
-Rules:
-- Score strictly by ICAP ECS marking criteria: Part 1 (/10), Part 2 (/10), Part 3 (/15), Part 4A (/6), Part 4B (/9), Total (/50).
-- Do NOT inflate marks merely because word counts match. Gibberish, irrelevant, or incomplete answers must receive low marks.
-- Calibrate CEFR grade strictly ("A0" | "A1" | "A2" | "B1" | "B2" | "C1").
-- Generate Corrected & Improved Versions for Part 1, Part 2, Part 3, Part 4A, and Part 4B that preserve the student's original ideas/meaning, address the actual question, and follow the required word limit and formal/informal register (complete Subject, Greeting, Body, Closing for emails).
+  const examContextLabel =
+    contextMode === 'full'
+      ? 'ICAP ECS Full Mock Test — Writing Section (50 marks total)'
+      : 'ICAP ECS Main Writing Practice Exam (50 marks total)';
+
+  const systemPrompt = `You are a Senior ICAP ECS Writing Examiner evaluating the ${examContextLabel}.
+Evaluate EVERY submitted Writing answer separately using its exact task instructions and official marking scheme:
+- Part 1 (Word-Level Writing, 5 items): Max 10 marks (2 marks/item). 1-5 words per item, spelling & direct relevance. Do NOT apply email rules.
+- Part 2 (Short Text Writing, 1 item): Max 10 marks. 20-30 words, complete sentences, linking word, answers form question. Do NOT apply email rules.
+- Part 3 (Three Written Responses, 3 items): Max 15 marks (5 marks/item). 30-40 words each, friendly natural tone, reason/example. Do NOT apply formal email rules.
+- Part 4A (Informal Email): Max 6 marks. 40-60 words, casual/friendly greeting & closing, feelings & suggestion.
+- Part 4B (Formal Email): Max 9 marks. 120-150 words, formal tone (no contractions), Dear/Yours sincerely, clear recommendation + 2+ reasons + linking words.
+
+Strict Rules:
+- Do NOT use fixed base scores or award marks merely for word count.
+- Gibberish, off-topic, or blank parts MUST receive 0 or near-zero marks.
+- Identify genuine mistakes per part (empty array [] if error-free or blank).
+- Provide BOTH:
+  - correctedVersions: Version A preserving student's meaning & structure with mistakes fixed.
+  - improvedVersions: Version B natural, accurate rewrite following exact task instructions & word limit.
+- Calibrate estimated CEFR grade ("A0" | "A1" | "A2" | "B1" | "B2" | "C1") strictly by quality across all parts.
 
 Return ONLY valid JSON:
 {
@@ -2681,87 +2737,120 @@ Return ONLY valid JSON:
     "part4": "Part 4 feedback..."
   },
   "suggestions": ["Practical recommendation 1", "Practical recommendation 2"],
-  "partMarks": { "part1": 8, "part2": 7, "part3": 11, "part4A": 5, "part4B": 7 },
-  "cefrGrade": "B2",
-  "improvedVersions": {
-    "part1": "1. ...\\n2. ...",
+  "partMarks": { "part1": 0, "part2": 0, "part3": 0, "part4A": 0, "part4B": 0 },
+  "cefrGrade": "B1",
+  "partMistakes": {
+    "part1": [],
+    "part2": [],
+    "part3": [],
+    "part4A": [{ "original": "...", "replacement": "...", "explanation": "..." }],
+    "part4B": [{ "original": "...", "replacement": "...", "explanation": "..." }]
+  },
+  "correctedVersions": {
+    "part1": "...",
     "part2": "...",
     "part3": "...",
-    "part4A": "Subject: ...\\n\\nHi ...",
-    "part4B": "Subject: ...\\n\\nDear ..."
+    "part4A": "...",
+    "part4B": "..."
+  },
+  "improvedVersions": {
+    "part1": "...",
+    "part2": "...",
+    "part3": "...",
+    "part4A": "...",
+    "part4B": "..."
   }
 }`;
 
-  const userPrompt = `PART 1 (5 items, 1-5 words each):
+  const userPrompt = `PART 1 (5 items, 1-5 words each, Max 10 marks):
 ${input.part1.map((q, i) => `Q${i + 1}: ${q.prompt}\nStudent: ${q.answer || '(blank)'}`).join('\n')}
 
-PART 2 (${input.part2.minWords}-${input.part2.maxWords} words):
+PART 2 (${input.part2.minWords}-${input.part2.maxWords} words, Max 10 marks):
 Prompt: ${input.part2.prompt}
 Student: ${input.part2.answer || '(blank)'}
 
-PART 3 (30-40 words each):
+PART 3 (30-40 words each, Max 15 marks):
 ${input.part3.map((c) => `${c.memberName} (${c.prompt}):\nStudent: ${c.answer || '(blank)'}`).join('\n')}
 
-PART 4A Informal Email (${input.part4A.minWords}-${input.part4A.maxWords} words):
+PART 4A Informal Email (${input.part4A.minWords}-${input.part4A.maxWords} words, Max 6 marks):
 Prompt: ${input.part4A.prompt}
 Student: ${input.part4A.answer || '(blank)'}
 
-PART 4B Formal Email (${input.part4B.minWords}-${input.part4B.maxWords} words):
+PART 4B Formal Email (${input.part4B.minWords}-${input.part4B.maxWords} words, Max 9 marks):
 Prompt: ${input.part4B.prompt}
 Student: ${input.part4B.answer || '(blank)'}`;
 
-  try {
-    const ai = await callGeminiAPI<any>(systemPrompt, userPrompt, null);
-    if (!ai || !ai.overviewSummary) return fallback;
-
-    const pm = ai.partMarks || {};
-    // Cap AI marks by Stage-1 client ceiling + reasonable tolerance so gibberish/empty never gets inflated
-    const capMark = (aiVal: unknown, fbVal: number, max: number) => {
-      if (fbVal <= 0.5) return fbVal;
-      const n = typeof aiVal === 'number' ? aiVal : fbVal;
-      return Math.max(0, Math.min(max, Math.min(n, fbVal + 1.5)));
-    };
-
-    const m1 = capMark(pm.part1, fallback.taskSummaries[0].marksAwarded, 10);
-    const m2 = capMark(pm.part2, fallback.taskSummaries[1].marksAwarded, 10);
-    const m3 = capMark(pm.part3, fallback.taskSummaries[2].marksAwarded, 15);
-    const m4a = capMark(pm.part4A, fallback.taskSummaries[3].marksAwarded, 6);
-    const m4b = capMark(pm.part4B, fallback.taskSummaries[4].marksAwarded, 9);
-    const totalMarks = Math.min(50, Math.round(m1 + m2 + m3 + m4a + m4b));
-    const cefrGrade = scoreToCefrGrade(Math.round((totalMarks / 50) * 100));
-
-    const iv = ai.improvedVersions || {};
-    const updatedSummaries = fallback.taskSummaries.map((ts, idx) => {
-      const mark = [m1, m2, m3, m4a, m4b][idx];
-      const aiImproved = [iv.part1, iv.part2, iv.part3, iv.part4A, iv.part4B][idx];
-      return {
-        ...ts,
-        marksAwarded: Math.round(mark * 10) / 10,
-        improvedVersion: typeof aiImproved === 'string' && aiImproved.trim() ? aiImproved : ts.improvedVersion
-      };
-    });
-
-    return {
-      overviewSummary: ai.overviewSummary || fallback.overviewSummary,
-      taskSummaries: updatedSummaries,
-      grammarSyntaxReview: ai.grammarSyntaxReview || fallback.grammarSyntaxReview,
-      topicRelevanceReview: ai.topicRelevanceReview || fallback.topicRelevanceReview,
-      weaknessByPart: {
-        part1: ai.weaknessByPart?.part1 || fallback.weaknessByPart.part1,
-        part2: ai.weaknessByPart?.part2 || fallback.weaknessByPart.part2,
-        part3: ai.weaknessByPart?.part3 || fallback.weaknessByPart.part3,
-        part4: ai.weaknessByPart?.part4 || fallback.weaknessByPart.part4
-      },
-      suggestions:
-        Array.isArray(ai.suggestions) && ai.suggestions.length > 0
-          ? ai.suggestions
-          : fallback.suggestions,
-      totalMarks,
-      maxMarks: 50,
-      cefrGrade,
-      usedAi: true
-    };
-  } catch {
-    return fallback;
+  const ai = await callGeminiStrict<any>(systemPrompt, userPrompt, 'gemini-3.1-flash-lite');
+  if (!ai || !ai.overviewSummary || !ai.partMarks) {
+    throw new Error('AI Examiner returned an incomplete Writing exam evaluation. Please retry.');
   }
+
+  const pm = ai.partMarks;
+  const clampPart = (val: unknown, max: number, allBlankOrGibberish: boolean) => {
+    if (allBlankOrGibberish) return 0;
+    const n = typeof val === 'number' && !Number.isNaN(val) ? val : 0;
+    return Number(Math.max(0, Math.min(max, n)).toFixed(1));
+  };
+
+  const p1AllBad = p1Stage.every((s) => s.wordCount === 0 || s.isGibberish);
+  const p2Bad = p2Stage.wordCount === 0 || p2Stage.isGibberish;
+  const p3AllBad = p3Stage.every((s) => s.wordCount === 0 || s.isGibberish);
+  const p4aBad = p4aStage.wordCount === 0 || p4aStage.isGibberish;
+  const p4bBad = p4bStage.wordCount === 0 || p4bStage.isGibberish;
+
+  const m1 = clampPart(pm.part1, 10, p1AllBad);
+  const m2 = clampPart(pm.part2, 10, p2Bad);
+  const m3 = clampPart(pm.part3, 15, p3AllBad);
+  const m4a = clampPart(pm.part4A, 6, p4aBad);
+  const m4b = clampPart(pm.part4B, 9, p4bBad);
+  const totalMarks = Math.min(50, Math.round((m1 + m2 + m3 + m4a + m4b) * 10) / 10);
+  const cefrGrade = scoreToCefrGrade(Math.round((totalMarks / 50) * 100));
+
+  const cv = ai.correctedVersions || {};
+  const iv = ai.improvedVersions || {};
+  const pmist = ai.partMistakes || {};
+  const keys = ['part1', 'part2', 'part3', 'part4A', 'part4B'] as const;
+  const marksArr = [m1, m2, m3, m4a, m4b];
+
+  const updatedSummaries = fallback.taskSummaries.map((ts, idx) => {
+    const k = keys[idx];
+    const aiCorr = typeof cv[k] === 'string' && cv[k].trim() ? cv[k].trim() : undefined;
+    const aiImp = typeof iv[k] === 'string' && iv[k].trim() ? iv[k].trim() : ts.improvedVersion;
+    const rawMist = Array.isArray(pmist[k]) ? pmist[k] : [];
+    const mistakes = rawMist
+      .filter((x: any) => x?.original && x?.replacement && x.original !== x.replacement)
+      .map((x: any) => ({
+        original: String(x.original),
+        replacement: String(x.replacement),
+        explanation: String(x.explanation || '')
+      }));
+    return {
+      ...ts,
+      marksAwarded: marksArr[idx],
+      correctedVersion: aiCorr,
+      improvedVersion: aiImp,
+      mistakes
+    };
+  });
+
+  return {
+    overviewSummary: ai.overviewSummary,
+    taskSummaries: updatedSummaries,
+    grammarSyntaxReview: ai.grammarSyntaxReview || '',
+    topicRelevanceReview: ai.topicRelevanceReview || '',
+    weaknessByPart: {
+      part1: ai.weaknessByPart?.part1 || '',
+      part2: ai.weaknessByPart?.part2 || '',
+      part3: ai.weaknessByPart?.part3 || '',
+      part4: ai.weaknessByPart?.part4 || ''
+    },
+    suggestions:
+      Array.isArray(ai.suggestions) && ai.suggestions.length > 0
+        ? ai.suggestions
+        : fallback.suggestions,
+    totalMarks,
+    maxMarks: 50,
+    cefrGrade,
+    usedAi: true
+  };
 }

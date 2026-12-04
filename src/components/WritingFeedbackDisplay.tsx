@@ -272,6 +272,42 @@ export const WritingFeedbackDisplay: React.FC<WritingFeedbackDisplayProps> = ({
         </div>
       </div>
 
+      {/* 3B. GENUINE MISTAKES DETECTED */}
+      <div className={`rounded-2xl border p-5 sm:p-6 space-y-3 ${cardBg}`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-400">
+            <SpellCheck className="w-4 h-4" />
+            <span>GENUINE MISTAKES DETECTED ({feedback.mistakes.length})</span>
+          </div>
+          {feedback.mistakes.length === 0 && (
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              No genuine errors detected
+            </span>
+          )}
+        </div>
+        {feedback.mistakes.length > 0 ? (
+          <div className="space-y-2.5">
+            {feedback.mistakes.map((m) => (
+              <div key={m.id} className={`rounded-xl border p-3.5 text-sm space-y-1 ${subBg}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded text-[11px] font-bold uppercase bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                    {m.type.replace(/_/g, ' ')}
+                  </span>
+                  <span className="line-through text-rose-400 font-medium">{m.original}</span>
+                  <span className="text-slate-400">→</span>
+                  <span className="text-emerald-400 font-semibold">{m.replacement}</span>
+                </div>
+                <p className={`text-xs leading-relaxed ${mutedText}`}>{m.explanation}</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className={`text-sm ${mutedText}`}>
+            No genuine grammar, spelling, punctuation, or register errors were found in this response.
+          </p>
+        )}
+      </div>
+
       {/* 4. ORIGINAL, A. CORRECTED VERSION, AND B. IMPROVED VERSION */}
       <div className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${cardBg}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">

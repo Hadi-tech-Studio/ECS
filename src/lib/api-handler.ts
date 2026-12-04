@@ -35,7 +35,8 @@ export async function getGeminiApiKey(): Promise<string | null> {
   return 'SERVER_ENV_KEY';
 }
 
-const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.1-flash-lite';
+const DEFAULT_CLOUDFLARE_WORKER_URL = 'https://icap-ecs-gemini-proxy.cajourney246.workers.dev';
 const GEMINI_TIMEOUT_MS = 45000;
 
 export function getGeminiBaseUrl(): string {
@@ -47,6 +48,10 @@ export function getGeminiBaseUrl(): string {
     const stored = localStorage.getItem('GEMINI_PROXY_URL');
     if (stored && stored.trim()) {
       return stored.trim().replace(/\/+$/, '');
+    }
+    const host = window.location.hostname;
+    if (host.endsWith('github.io') || host.endsWith('workers.dev') || host.endsWith('pages.dev')) {
+      return DEFAULT_CLOUDFLARE_WORKER_URL;
     }
   }
   return '';
