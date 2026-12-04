@@ -36,7 +36,7 @@ export async function getGeminiApiKey(): Promise<string | null> {
 }
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
-const GEMINI_TIMEOUT_MS = 25000;
+const GEMINI_TIMEOUT_MS = 45000;
 
 export function getGeminiBaseUrl(): string {
   const envUrl = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GEMINI_PROXY_URL;
