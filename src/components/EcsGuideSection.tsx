@@ -4,8 +4,10 @@ import {
   Award,
   BookOpen,
   Calendar,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -16,19 +18,23 @@ import {
   Lock,
   PenTool,
   Printer,
+  Share2,
   Sparkles,
   Target,
   TrendingUp
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import {
+  OFFICIAL_ICAP_APPLICATION_FORM_URL,
+  buildApplicationShareMessage,
+  getApplicationLandingUrl
+} from '../config/ecsApplication';
 
 /**
  * Official ICAP ECS Registration Form URL.
- * Leave as `null` while registration is closed ("Registration Coming Soon").
- * To activate the "Apply Now" button later, replace `null` with the official URL string, e.g.:
- * export const ECS_REGISTRATION_URL: string | null = 'https://icap.org.pk/...';
+ * Configured in `src/config/ecsApplication.ts` for easy updates.
  */
-export const ECS_REGISTRATION_URL: string | null = null;
+export const ECS_REGISTRATION_URL: string | null = OFFICIAL_ICAP_APPLICATION_FORM_URL;
 
 interface EcsGuideSectionProps {
   onBackToMain?: () => void;
@@ -85,6 +91,55 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
   const { theme } = useTheme();
   const [activeSectionTab, setActiveSectionTab] = useState<'guide' | 'schedule' | 'apply'>('guide');
   const [activePartTab, setActivePartTab] = useState<'part1' | 'part2' | 'part3'>('part1');
+  const [copiedAppLink, setCopiedAppLink] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+
+  const handleCopyApplicationLink = async () => {
+    if (!ECS_REGISTRATION_URL) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(ECS_REGISTRATION_URL);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = ECS_REGISTRATION_URL;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedAppLink(true);
+      setShareFeedback('Application form link copied to clipboard.');
+      window.setTimeout(() => setCopiedAppLink(false), 3000);
+    } catch {
+      setShareFeedback('Could not copy automatically. Please copy the official URL shown below.');
+    }
+  };
+
+  const handleShareApplicationLink = async () => {
+    if (!ECS_REGISTRATION_URL) return;
+    const shareMessage = buildApplicationShareMessage(ECS_REGISTRATION_URL);
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'ICAP ECS Application Form – CA Journey',
+          text: shareMessage,
+          url: ECS_REGISTRATION_URL
+        });
+        setShareFeedback('Application form link shared.');
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+
+    const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(shareMessage)}`;
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    setShareFeedback('Opened WhatsApp to share the official ICAP ECS application form link.');
+  };
 
   const isLight = theme === 'light';
   const isSepia = theme === 'sepia';
@@ -879,47 +934,140 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
           ? 'bg-gradient-to-br from-[#f2f7ff] to-white border border-[#cbdcf2] shadow-lg'
           : 'bg-gradient-to-br from-[#0e1c42] to-[#081026] border border-[#1d3269] shadow-2xl'
       }`}>
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-          <div className="space-y-3 max-w-2xl">
-            <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold border ${
-              registrationOpen
-                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-400/30'
-                : accentBadge
-            }`}>
-              {registrationOpen ? (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Registrations Open</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>Registration Coming Soon</span>
-                </>
-              )}
+        <div className="space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-6">
+            <div className="space-y-3 max-w-2xl">
+              <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold border ${
+                registrationOpen
+                  ? 'bg-emerald-500/15 text-emerald-400 border-emerald-400/30'
+                  : accentBadge
+              }`}>
+                {registrationOpen ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Registrations Open</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Registration Coming Soon</span>
+                  </>
+                )}
+              </div>
+
+              <h2 className={`text-2xl sm:text-3xl font-extrabold tracking-tight ${headingText}`}>
+                Apply for ECS Examination
+              </h2>
+
+              <p className={`text-sm sm:text-base leading-relaxed ${bodyText}`}>
+                Ready to appear in the ICAP English Communication Skills (ECS) Examination? Open the official ICAP application form, copy the link, or share it directly with fellow students.
+              </p>
             </div>
 
-            <h2 className={`text-2xl sm:text-3xl font-extrabold tracking-tight ${headingText}`}>
-              Apply for ECS Examination
-            </h2>
-
-            <p className={`text-sm sm:text-base leading-relaxed ${bodyText}`}>
-              Ready to appear in the ICAP English Communication Skills (ECS) Examination? Apply online through the official registration form when registrations open.
-            </p>
-          </div>
-
-          <div className="shrink-0 flex flex-col items-start md:items-end gap-2">
-            {registrationOpen ? (
+            {registrationOpen && (
               <a
-                href={ECS_REGISTRATION_URL!}
+                href={getApplicationLandingUrl()}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl text-sm font-bold bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 hover:from-amber-400 hover:to-amber-500 shadow-lg transition-all"
+                className={`inline-flex items-center gap-2 self-start px-4 py-2 rounded-xl text-xs font-bold border transition-all ${
+                  isLight
+                    ? 'bg-blue-50 text-[#0f2357] border-blue-200 hover:bg-blue-100'
+                    : isSepia
+                    ? 'bg-[#ebd5a7] text-[#2d1f11] border-[#d3b680] hover:bg-[#dec596]'
+                    : 'bg-[#12224f] text-amber-300 border-amber-400/35 hover:bg-[#192f6b]'
+                }`}
               >
-                <span>Apply Now</span>
-                <ExternalLink className="w-4 h-4" />
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Branded Application Page</span>
               </a>
-            ) : (
+            )}
+          </div>
+
+          {registrationOpen ? (
+            <>
+              <div className={`rounded-2xl p-4 sm:p-5 border ${
+                isLight
+                  ? 'bg-slate-50 border-slate-200'
+                  : isSepia
+                  ? 'bg-[#ebd5a7]/50 border-[#d3b680]'
+                  : 'bg-[#07112b]/80 border-[#1e3570]'
+              }`}>
+                <div className={`text-[11px] font-bold uppercase tracking-wider mb-1.5 ${
+                  isLight ? 'text-blue-700' : isSepia ? 'text-[#7c5323]' : 'text-amber-400'
+                }`}>
+                  Official ICAP Application Form URL
+                </div>
+                <p className={`text-xs sm:text-sm font-mono break-all ${bodyText}`}>
+                  {ECS_REGISTRATION_URL}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <a
+                  href={ECS_REGISTRATION_URL!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-sm font-bold bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 hover:from-amber-400 hover:to-amber-500 shadow-lg transition-all"
+                >
+                  <span>Apply Now</span>
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+
+                <button
+                  type="button"
+                  onClick={handleShareApplicationLink}
+                  className={`inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl text-sm font-bold border transition-all cursor-pointer ${
+                    isLight
+                      ? 'bg-[#0f2357] text-white border-[#0f2357] hover:bg-[#16327a]'
+                      : isSepia
+                      ? 'bg-[#5c3d1e] text-amber-50 border-[#5c3d1e] hover:bg-[#493017]'
+                      : 'bg-[#122558] text-white border-[#2749a3] hover:bg-[#193375]'
+                  }`}
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>Share Application Link</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCopyApplicationLink}
+                  className={`inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl text-sm font-bold border transition-all cursor-pointer ${
+                    copiedAppLink
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
+                      : isLight
+                      ? 'bg-white text-[#0f2357] border-slate-300 hover:bg-slate-100'
+                      : isSepia
+                      ? 'bg-[#ebd5a7] text-[#2d1f11] border-[#c7ab75] hover:bg-[#dec596]'
+                      : 'bg-[#0d1a3d] text-slate-100 border-[#243d82] hover:bg-[#142759]'
+                  }`}
+                >
+                  {copiedAppLink ? (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" />
+                      <span>Copy Application Link</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <span className={`text-xs ${mutedText}`}>
+                  Opens the official ICAP registration portal in a new tab. Please read all instructions and apply within the deadline.
+                </span>
+                {shareFeedback && (
+                  <span role="status" aria-live="polite" className="text-xs font-semibold text-emerald-400">
+                    {shareFeedback}
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="shrink-0 flex flex-col items-start gap-2">
               <button
                 type="button"
                 disabled
@@ -936,13 +1084,11 @@ export const EcsGuideSection: React.FC<EcsGuideSectionProps> = ({
                 <Lock className="w-4 h-4" />
                 <span>Apply Now</span>
               </button>
-            )}
-            <span className={`text-xs ${mutedText}`}>
-              {registrationOpen
-                ? 'Opens official ICAP registration portal'
-                : 'Official link will be activated when forms open'}
-            </span>
-          </div>
+              <span className={`text-xs ${mutedText}`}>
+                Official link will be activated when forms open
+              </span>
+            </div>
+          )}
         </div>
       </section>
       )}

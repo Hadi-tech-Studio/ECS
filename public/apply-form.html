@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ICAP ECS Application Form – CA Journey</title>
+    <meta
+      name="description"
+      content="Access the official ICAP English Communication Skills (ECS) registration and online examination application form. Read official instructions and apply within the prescribed deadline. Shared by CA Journey."
+    />
+
+    <!-- Separate Open Graph Metadata for ICAP ECS Application Form Landing Page -->
+    <meta property="og:title" content="ICAP ECS Application Form – CA Journey" />
+    <meta
+      property="og:description"
+      content="Access the official ICAP English Communication Skills (ECS) registration and online examination application form. Read official instructions and apply within the prescribed deadline. Shared by CA Journey."
+    />
+    <meta property="og:image" content="https://hadi-tech-studio.github.io/ECS/og-apply-preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ICAP ECS Application Form – Shared by CA Journey" />
+    <meta property="og:url" content="https://hadi-tech-studio.github.io/ECS/apply-form.html" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CA Journey" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ICAP ECS Application Form – CA Journey" />
+    <meta
+      name="twitter:description"
+      content="Access the official ICAP English Communication Skills (ECS) registration and online examination application form. Shared by CA Journey."
+    />
+    <meta name="twitter:image" content="https://hadi-tech-studio.github.io/ECS/og-apply-preview.png" />
+
+    <link rel="icon" type="image/x-icon" href="./favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./favicon-192.png" />
+    <link rel="apple-touch-icon" href="./favicon-192.png" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <style>
+      :root {
+        --navy-950: #060e24;
+        --navy-900: #0a1636;
+        --navy-800: #0f2357;
+        --navy-border: #1d3269;
+        --gold-400: #fbbf24;
+        --gold-500: #f59e0b;
+        --gold-600: #d97706;
+        --text-main: #f8fafc;
+        --text-muted: #cbd5e1;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        min-height: 100vh;
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+        color: var(--text-main);
+        background:
+          radial-gradient(circle at 85% 15%, rgba(245, 158, 11, 0.14), transparent 40%),
+          radial-gradient(circle at 12% 85%, rgba(37, 99, 235, 0.18), transparent 45%),
+          linear-gradient(155deg, #050c1f 0%, #091534 55%, #060e24 100%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 16px;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 720px;
+        background: linear-gradient(160deg, rgba(14, 28, 66, 0.96), rgba(8, 16, 38, 0.98));
+        border: 1px solid var(--navy-border);
+        border-radius: 24px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+        overflow: hidden;
+      }
+
+      .top-bar {
+        height: 5px;
+        background: linear-gradient(90deg, #b45309, #fbbf24, #f59e0b);
+      }
+
+      .inner {
+        padding: 28px 22px;
+      }
+
+      @media (min-width: 640px) {
+        .inner {
+          padding: 40px 42px;
+        }
+      }
+
+      .brand-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        margin-bottom: 26px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .logo-box {
+        width: 62px;
+        height: 62px;
+        border-radius: 16px;
+        background: #081226;
+        border: 1.5px solid rgba(251, 191, 36, 0.6);
+        padding: 5px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .logo-box img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+
+      .brand-title {
+        font-family: 'Outfit', sans-serif;
+        font-size: 1.15rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #ffffff;
+      }
+
+      .brand-sub {
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--gold-400);
+        margin-top: 2px;
+      }
+
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        background: rgba(16, 185, 129, 0.14);
+        border: 1px solid rgba(52, 211, 153, 0.35);
+        color: #6ee7b7;
+      }
+
+      h1 {
+        font-family: 'Outfit', sans-serif;
+        font-size: clamp(1.75rem, 4vw, 2.35rem);
+        font-weight: 800;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        color: #ffffff;
+        margin-bottom: 12px;
+      }
+
+      h1 span {
+        color: var(--gold-400);
+      }
+
+      .lead {
+        font-size: 1rem;
+        line-height: 1.65;
+        color: var(--text-muted);
+        margin-bottom: 22px;
+      }
+
+      .url-box {
+        background: rgba(6, 14, 36, 0.75);
+        border: 1px solid rgba(59, 130, 246, 0.28);
+        border-radius: 14px;
+        padding: 14px 16px;
+        margin-bottom: 24px;
+      }
+
+      .url-label {
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--gold-400);
+        margin-bottom: 6px;
+      }
+
+      .url-value {
+        font-size: 0.88rem;
+        color: #e2e8f0;
+        word-break: break-all;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+
+      .actions {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+
+      @media (min-width: 640px) {
+        .actions {
+          grid-template-columns: 1.3fr 1fr 1fr;
+        }
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 14px 18px;
+        border-radius: 14px;
+        font-size: 0.92rem;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+        border: 1px solid transparent;
+        transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+      }
+
+      .btn:active {
+        transform: translateY(1px);
+      }
+
+      .btn-primary {
+        background: linear-gradient(90deg, var(--gold-500), var(--gold-600));
+        color: #091124;
+        box-shadow: 0 10px 24px rgba(245, 158, 11, 0.24);
+      }
+
+      .btn-primary:hover {
+        background: linear-gradient(90deg, var(--gold-400), var(--gold-500));
+      }
+
+      .btn-secondary {
+        background: rgba(15, 35, 87, 0.85);
+        color: #ffffff;
+        border-color: rgba(59, 130, 246, 0.45);
+      }
+
+      .btn-secondary:hover {
+        background: rgba(24, 52, 122, 0.95);
+        border-color: rgba(251, 191, 36, 0.5);
+      }
+
+      .btn-copy-ok {
+        background: rgba(16, 185, 129, 0.2) !important;
+        border-color: rgba(52, 211, 153, 0.6) !important;
+        color: #6ee7b7 !important;
+      }
+
+      .feedback-banner {
+        margin-top: 14px;
+        min-height: 22px;
+        font-size: 0.86rem;
+        font-weight: 600;
+        color: #6ee7b7;
+      }
+
+      .footer-row {
+        margin-top: 26px;
+        padding-top: 18px;
+        border-top: 1px solid rgba(148, 163, 184, 0.2);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 0.84rem;
+        color: #94a3b8;
+      }
+
+      .home-link {
+        color: var(--gold-400);
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      .home-link:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="top-bar"></div>
+      <div class="inner">
+        <div class="brand-row">
+          <div class="brand">
+            <div class="logo-box">
+              <img src="./logo-full-clean.png" alt="CA Journey Logo" />
+            </div>
+            <div>
+              <div class="brand-title">CA Journey</div>
+              <div class="brand-sub">ICAP ECS Platform</div>
+            </div>
+          </div>
+          <div class="status-pill">Official ICAP Portal</div>
+        </div>
+
+        <h1>ICAP ECS <span>Application Form</span></h1>
+        <p class="lead">
+          Access the official ICAP English Communication Skills (ECS) registration and online
+          examination application form. Please read all official ICAP instructions carefully and
+          submit your application within the prescribed deadline.
+        </p>
+
+        <div class="url-box">
+          <div class="url-label">Official ICAP Application Form URL</div>
+          <div class="url-value" id="official-url-text">
+            https://student.icap.org.pk/my-profile/online-examination-form/
+          </div>
+        </div>
+
+        <div class="actions">
+          <a
+            id="apply-now-btn"
+            href="https://student.icap.org.pk/my-profile/online-examination-form/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-primary"
+          >
+            Apply Now &nearr;
+          </a>
+
+          <button id="share-btn" type="button" class="btn btn-secondary">
+            Share Application Link
+          </button>
+
+          <button id="copy-btn" type="button" class="btn btn-secondary">
+            Copy Application Link
+          </button>
+        </div>
+
+        <div id="status-message" class="feedback-banner" role="status" aria-live="polite"></div>
+
+        <div class="footer-row">
+          <span>Shared by CA Journey</span>
+          <a href="./" class="home-link">&larr; Back to CA Journey ICAP ECS Platform</a>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      // Configurable Official ICAP ECS Application Form URL
+      const OFFICIAL_APPLICATION_URL =
+        'https://student.icap.org.pk/my-profile/online-examination-form/';
+
+      const SHARE_MESSAGE = [
+        'ICAP ECS Registration/Application Form is now available!',
+        '',
+        'Students can access the official application form using the link below:',
+        '',
+        '[ ' + OFFICIAL_APPLICATION_URL + ' ]',
+        '',
+        'Please read the official instructions and complete your application within the prescribed deadline.',
+        '',
+        'Shared by CA Journey.'
+      ].join('\n');
+
+      const applyBtn = document.getElementById('apply-now-btn');
+      const urlText = document.getElementById('official-url-text');
+      const shareBtn = document.getElementById('share-btn');
+      const copyBtn = document.getElementById('copy-btn');
+      const statusEl = document.getElementById('status-message');
+
+      applyBtn.href = OFFICIAL_APPLICATION_URL;
+      urlText.textContent = OFFICIAL_APPLICATION_URL;
+
+      let copyResetTimer = null;
+
+      copyBtn.addEventListener('click', async () => {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(OFFICIAL_APPLICATION_URL);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = OFFICIAL_APPLICATION_URL;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+          }
+
+          copyBtn.textContent = 'Copied!';
+          copyBtn.classList.add('btn-copy-ok');
+          statusEl.textContent = 'Official application form URL copied to clipboard.';
+
+          if (copyResetTimer) clearTimeout(copyResetTimer);
+          copyResetTimer = setTimeout(() => {
+            copyBtn.textContent = 'Copy Application Link';
+            copyBtn.classList.remove('btn-copy-ok');
+          }, 3000);
+        } catch {
+          statusEl.textContent = 'Could not copy automatically. Please copy the URL shown above.';
+        }
+      });
+
+      shareBtn.addEventListener('click', async () => {
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: 'ICAP ECS Application Form – CA Journey',
+              text: SHARE_MESSAGE,
+              url: OFFICIAL_APPLICATION_URL
+            });
+            statusEl.textContent = 'Application link shared.';
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+
+        const whatsappUrl = 'https://wa.me/?text=' + encodeURIComponent(SHARE_MESSAGE);
+        window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+        statusEl.textContent = 'Opened WhatsApp to share the official application form message.';
+      });
+    </script>
+  </body>
+</html>
